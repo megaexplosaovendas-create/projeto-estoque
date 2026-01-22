@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics V20 - Inteligência de Dados</title>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #0f766e;
+            --bg: #f0fdfa;
+            --text: #134e4a;
+            --warning: #f59e0b;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+
+        /* Navbar original mantida */
+        .tab-nav {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            border-bottom: 2px solid #ccfbf1;
+            padding-bottom: 0;
+        }
+
+        .tab-link {
+            text-decoration: none;
+            padding: 10px 15px;
+            cursor: pointer;
+            font-weight: 600;
+            color: #64748b;
+            border-radius: 8px 8px 0 0;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: #f8fafc;
+            margin-bottom: -2px;
+        }
+
+        .tab-link.active {
+            background: #ffffff;
+            color: #0f766e;
+            border-top: 3px solid #0f766e;
+            border-bottom: 2px solid white;
+            z-index: 10;
+        }
+
+        /* Estilo do Dashboard de Analytics */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        /* Container da lista do Ranking para suportar o Top 10 com scroll */
+        #topProductsList {
+            list-style: none;
+            padding: 0 10px 0 0;
+            /* Espaço para não cobrir a barra de rolagem */
+            margin-top: 15px;
+            max-height: 400px;
+            /* Define a altura máxima antes de rolar */
+            overflow-y: auto;
+            /* Ativa o scroll vertical */
+            scrollbar-width: thin;
+            /* Barra mais fina em navegadores modernos */
+            scrollbar-color: #0f766e #f0fdfa;
+        }
+
+        /* Estilização da barra de rolagem para navegadores Chrome/Safari */
+        #topProductsList::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        #topProductsList::-webkit-scrollbar-track {
+            background: #f0fdfa;
+        }
+
+        #topProductsList::-webkit-scrollbar-thumb {
+            background-color: #0f766e;
+            border-radius: 10px;
+        }
+
+        .kpi-card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #ccfbf1;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.02);
+        }
+
+        .kpi-card h4 {
+            margin: 0;
+            font-size: 0.9em;
+            color: #64748b;
+            text-transform: uppercase;
+        }
+
+        .kpi-value {
+            font-size: 1.8em;
+            font-weight: bold;
+            color: var(--primary);
+            margin: 5px 0;
+        }
+
+        .charts-main {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .chart-card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #ccfbf1;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 350px;
+        }
+
+        .recent-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 0.9em;
+        }
+
+        .recent-table td {
+            padding: 8px;
+            border-bottom: 1px solid #f0fdfa;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: white;
+            padding: 15px;
+            border-radius: 12px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <header>
+            <div style="display:flex; align-items:center; gap:15px;">
+                <h1>📊 Intelligence Analytics</h1>
+                <span
+                    style="background: #ccfbf1; color: #0f766e; padding: 4px 10px; border-radius: 20px; font-size: 0.8em; font-weight: bold;">MÓDULO
+                    DE DADOS</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <input type="date" id="reportDate" onchange="loadAnalytics()"
+                    style="padding:8px; border-radius:6px; border:1px solid #cbd5e1;">
+            </div>
+        </header>
+
+        <nav class="tab-nav">
+            <a href="index.html" class="tab-link">
+                <span class="material-icons" style="font-size:18px">inventory_2</span> Estoque
+            </a>
+            <a href="analytics.html" class="tab-link active">
+                <span class="material-icons" style="font-size:18px">bar_chart</span> Analytics
+            </a>
+            <a href="qualidade.html" class="tab-link">
+                <span class="material-icons" style="font-size:18px">fact_check</span> Qualidade
+            </a>
+            <a href="bipagem.html" class="tab-link">
+                <span class="material-icons" style="font-size:18px">qr_code_scanner</span> Bipagem
+            </a>
+        </nav>
+
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <h4>Saídas (Período)</h4>
+                <div class="kpi-value" id="kpiTotalPeriod">0</div>
+                <small style="color: #16a34a;">↑ 12% vs anterior</small>
+            </div>
+            <div class="kpi-card">
+                <h4>Giro de Estoque</h4>
+                <div class="kpi-value" id="kpiTurnover">0.0</div>
+                <small>Índice de eficiência</small>
+            </div>
+            <div class="kpi-card">
+                <h4>Valor em Risco</h4>
+                <div class="kpi-value" id="kpiRisk" style="color: #dc2626;">0</div>
+                <small>Itens abaixo do mínimo</small>
+            </div>
+            <div class="kpi-card">
+                <h4>SKUs Ativos</h4>
+                <div class="kpi-value" id="kpiActiveSkus">0</div>
+                <small>Itens no catálogo</small>
+            </div>
+        </div>
+        <div class="charts-main">
+            <div class="chart-card">
+                <h3>📈 Tendência de Vendas (Últimos 15 dias)</h3>
+                <div class="chart-container">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <div class="chart-card">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h3>🏆 Top 5 Mais Vendidos</h3>
+                    <div style="display:flex; gap:5px;">
+                        <button onclick="changeTopFilter('day')" id="btnFilterDay"
+                            style="font-size:0.7em; cursor:pointer; padding:4px 8px; border-radius:4px; border:1px solid #0f766e; background:#0f766e; color:white; font-weight:bold;">Dia</button>
+                        <button onclick="changeTopFilter('month')" id="btnFilterMonth"
+                            style="font-size:0.7em; cursor:pointer; padding:4px 8px; border-radius:4px; border:1px solid #0f766e; background:white; color:#0f766e; font-weight:bold;">Mês</button>
+                    </div>
+                </div>
+                <ul id="topProductsList" style="list-style:none; padding:0; margin-top:15px;">
+                </ul>
+            </div>
+        </div>
+
+        <div class="chart-card">
+            <h3>🔍 Distribuição de Estoque por Categoria</h3>
+            <div class="chart-container" style="height: 300px;">
+                <canvas id="distributionChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO FIREBASE ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyA52IzFDAiypMvF-QJI6jJ2KBCULbqeLhY",
+            authDomain: "controle-de-estoque-4a308.firebaseapp.com",
+            projectId: "controle-de-estoque-4a308",
+            storageBucket: "controle-de-estoque-4a308.firebasestorage.app",
+            messagingSenderId: "655351492602",
+            appId: "1:655351492602:web:970909d2f040a34d167e43",
+            databaseURL: "https://controle-de-estoque-4a308-default-rtdb.firebaseio.com/"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let trendChart, distributionChart;
+        let localInventory = [];
+        let localHistory = {};
+
+        function getToday() {
+            const d = new Date();
+            return d.getFullYear() + '-' +
+                String(d.getMonth() + 1).padStart(2, '0') + '-' +
+                String(d.getDate()).padStart(2, '0');
+        }
+
+        // ESCUTA EM TEMPO REAL
+        db.ref('estoque_v20').on('value', (snapshot) => {
+            const data = snapshot.val();
+
+            // MAPEAMENTO DINÂMICO: Aceita tanto o formato antigo quanto o novo do Node.js
+            localInventory = (data && data.produtos) ? data.produtos : [];
+            localHistory = (data && data.historico) ? data.historico : {};
+
+            console.log("📊 Dados Recebidos:", data);
+            renderAnalytics();
+        });
+
+        function renderAnalytics() {
+            const inputDate = document.getElementById('reportDate');
+            if (!inputDate.value) inputDate.value = getToday();
+            const selDate = inputDate.value;
+
+            updateKPIs(localInventory, localHistory, selDate);
+            updateTrendChart(localHistory);
+            updateDistribution(localInventory);
+            updateTopProducts(localHistory);
+        }
+
+        function updateKPIs(inventory, history, selDate) {
+            const dayData = history[selDate];
+            const totalSaidas = (dayData && dayData.total) ? dayData.total : 0;
+
+            document.getElementById('kpiTotalPeriod').innerText = totalSaidas;
+            document.getElementById('kpiActiveSkus').innerText = inventory.length;
+
+            // Ajustado para ler 'qty' (Firebase) ou 'estoque_atual' (Node)
+            const inRisk = inventory.filter(i => {
+                const qtd = i.qty !== undefined ? i.qty : i.estoque_atual;
+                return Number(qtd) < 5;
+            }).length;
+
+            document.getElementById('kpiRisk').innerText = inRisk;
+
+            const totalFisico = inventory.reduce((acc, curr) => {
+                const qtd = curr.qty !== undefined ? curr.qty : curr.estoque_atual;
+                return acc + (Number(qtd) > 0 ? Number(qtd) : 0);
+            }, 0);
+
+            const turnover = totalFisico > 0 ? ((totalSaidas / totalFisico) * 100).toFixed(1) : "0.0";
+            document.getElementById('kpiTurnover').innerText = turnover + "%";
+        }
+
+        // 5. Gráfico de Tendência (Últimos 15 dias)
+        function updateTrendChart(history) {
+            const labels = [];
+            const values = [];
+
+            // Gera os últimos 15 dias para o eixo X
+            for (let i = 14; i >= 0; i--) {
+                let d = new Date();
+                d.setDate(d.getDate() - i);
+                let iso = d.toISOString().split('T')[0];
+
+                // Formata data para BR (DD/MM)
+                labels.push(iso.slice(8, 10) + "/" + iso.slice(5, 7));
+
+                // Busca o total vendido naquele dia específico no histórico do Firebase
+                const totalDoDia = (history && history[iso]) ? (history[iso].total || 0) : 0;
+                values.push(totalDoDia);
+            }
+
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            if (trendChart) trendChart.destroy();
+
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Volume de Saídas',
+                        data: values,
+                        borderColor: '#0f766e',
+                        backgroundColor: 'rgba(15, 118, 110, 0.1)',
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.4, // Deixa a linha curvada e elegante
+                        pointRadius: 4,
+                        pointBackgroundColor: '#0f766e'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false } // Remove legenda para limpar o visual
+                    },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#f0fdfa' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        function updateDistribution(inventory) {
+            const categories = { 'OK': 0, 'Repor': 0, 'Esgotado': 0 };
+            inventory.forEach(i => {
+                // Suporte para os dois nomes de variável
+                const qtd = Number(i.qty !== undefined ? i.qty : i.estoque_atual);
+                if (qtd <= 0) categories['Esgotado']++;
+                else if (qtd < 5) categories['Repor']++;
+                else categories['OK']++;
+            });
+
+            const ctx = document.getElementById('distributionChart').getContext('2d');
+            if (distributionChart) distributionChart.destroy();
+            distributionChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(categories),
+                    datasets: [{
+                        data: Object.values(categories),
+                        backgroundColor: ['#16a34a', '#f59e0b', '#dc2626'],
+                        borderWidth: 2
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        let currentTopFilter = 'day'; // Padrão inicial
+
+        function updateTopProducts(history) {
+            const list = document.getElementById('topProductsList');
+            const inputDate = document.getElementById('reportDate');
+            const selDate = inputDate.value;
+            const selMonth = selDate.substring(0, 7);
+
+            // ATUALIZAÇÃO: Altera o título do card para Top 10
+            const cardTitle = list.parentElement.querySelector('h3');
+            if (cardTitle) cardTitle.innerText = "🏆 Top 10 Mais Vendidos";
+
+            let contagem = {};
+
+            Object.keys(history || {}).forEach(dataChave => {
+                let deveIncluir = false;
+                if (currentTopFilter === 'day') {
+                    if (dataChave === selDate) deveIncluir = true;
+                } else {
+                    if (dataChave.startsWith(selMonth)) deveIncluir = true;
+                }
+
+                if (deveIncluir && history[dataChave].items) {
+                    Object.values(history[dataChave].items).forEach(venda => {
+                        contagem[venda.name] = (contagem[venda.name] || 0) + (venda.qty || 0);
+                    });
+                }
+            });
+
+            // MUDANÇA AQUI: de .slice(0, 5) para .slice(0, 10)
+            const ranking = Object.entries(contagem)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10);
+
+            if (ranking.length === 0) {
+                list.innerHTML = `<li style="text-align:center; padding:20px; color:#999; font-style:italic;">Sem vendas para este ${currentTopFilter === 'day' ? 'dia' : 'mês'}.</li>`;
+                return;
+            }
+
+            const maiorVenda = ranking[0][1];
+            list.innerHTML = ranking.map((item, i) => `
+        <li style="margin-bottom:15px;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                <span style="font-size:0.9em; font-weight:600;">${i + 1}. ${item[0]}</span>
+                <strong>${item[1]} un</strong>
+            </div>
+            <div style="background:#f0fdfa; height:8px; border-radius:4px; overflow:hidden; border: 1px solid #ccfbf1;">
+                <div style="width:${(item[1] / maiorVenda) * 100}%; background:#0f766e; height:100%; transition: width 0.3s;"></div>
+            </div>
+        </li>
+    `).join('');
+        }
+
+
+        function changeTopFilter(type) {
+            currentTopFilter = type;
+
+            // Ajuste visual dos botões
+            const btnDay = document.getElementById('btnFilterDay');
+            const btnMonth = document.getElementById('btnFilterMonth');
+
+            if (type === 'day') {
+                btnDay.style.background = '#0f766e'; btnDay.style.color = 'white';
+                btnMonth.style.background = 'white'; btnMonth.style.color = '#0f766e';
+            } else {
+                btnMonth.style.background = '#0f766e'; btnMonth.style.color = 'white';
+                btnDay.style.background = 'white'; btnDay.style.color = '#0f766e';
+            }
+
+            renderAnalytics(); // Recalcula tudo
+        }
+        function loadAnalytics() { renderAnalytics(); }
+
+        window.onload = () => {
+            document.getElementById('reportDate').value = getToday();
+        };
+    </script>
+
+</body>
+
+</html>

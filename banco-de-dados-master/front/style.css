@@ -1,0 +1,414 @@
+:root {
+    --primary: #0f766e;
+    --bg: #f0fdfa;
+    --text: #134e4a;
+    --success: #16a34a;
+    --danger: #dc2626;
+    --warning-bg: #fff1f2;
+    --warning-border: #fecaca;
+    --warning-text: #991b1b;
+}
+
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 20px;
+    margin: 0;
+}
+
+.container {
+    max-width: 1300px;
+    margin: 0 auto;
+    background: white;
+    padding: 25px;
+    border-radius: 12px;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #ccfbf1;
+    padding-bottom: 15px;
+    margin-bottom: 20px;
+}
+
+h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    color: var(--primary);
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 20px;
+}
+
+.sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.panel {
+    background: #f0fdfa;
+    padding: 20px;
+    border-radius: 8px;
+    border: 1px solid #99f6e4;
+}
+
+.panel-error {
+    background: var(--warning-bg);
+    border: 1px solid var(--warning-border);
+    color: var(--warning-text);
+}
+
+.btn-upload {
+    background: white;
+    border: 2px dashed #2dd4bf;
+    padding: 15px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: center;
+    width: 100%;
+    display: block;
+    margin-bottom: 15px;
+    font-weight: bold;
+    color: var(--primary);
+    transition: 0.2s;
+    box-sizing: border-box;
+}
+
+.btn-upload:hover {
+    background: #ccfbf1;
+}
+
+.toolbar {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.search-box {
+    flex-grow: 1;
+    padding: 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+
+.btn-add {
+    background: var(--success);
+    color: white;
+    border: none;
+    padding: 0 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.btn-add:hover {
+    background: #15803d;
+}
+
+.btn-reset {
+    background: var(--danger);
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.table-container {
+    height: 600px;
+    overflow-y: auto;
+    border: 1px solid #ccfbf1;
+    border-radius: 8px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th {
+    background: #ccfbf1;
+    color: var(--primary);
+    padding: 12px;
+    text-align: left;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+td {
+    padding: 10px;
+    border-bottom: 1px solid #f0fdfa;
+    vertical-align: middle;
+}
+
+tr:hover {
+    background: #f8fafc;
+}
+
+.action-btn {
+    padding: 6px 10px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 5px;
+    font-size: 1em;
+}
+
+.btn-edit {
+    background: #fde047;
+    color: #854d0e;
+}
+
+.btn-del {
+    background: #fca5a5;
+    color: #7f1d1d;
+}
+
+.tag-ok {
+    background: #dcfce7;
+    color: #166534;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    font-size: 0.75rem;
+}
+
+.tag-low {
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    font-size: 0.75rem;
+}
+
+#log {
+    background: #134e4a;
+    color: #ccfbf1;
+    padding: 15px;
+    border-radius: 8px;
+    height: 100px;
+    overflow-y: auto;
+    font-family: monospace;
+    font-size: 12px;
+    margin-top: 20px;
+    white-space: pre-wrap;
+}
+
+#errorList,
+#shortageList {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 200px;
+    overflow-y: auto;
+    font-size: 0.9em;
+}
+
+#errorList li,
+#shortageList li {
+    padding: 8px;
+    border-bottom: 1px solid #fecaca;
+}
+
+#errorList li:last-child,
+#shortageList li:last-child {
+    border-bottom: none;
+}
+
+#errorList strong {
+    display: block;
+}
+
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 100;
+}
+
+.modal {
+    background: white;
+    padding: 25px;
+    border-radius: 8px;
+    width: 400px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.form-group {
+    margin-bottom: 15px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+.form-group input {
+    width: 100%;
+    padding: 8px;
+    box-sizing: border-box;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+/* --- ESTILO DOS ALERTAS (TOASTS) --- */
+.toast-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.toast {
+    background: #fff;
+    border-left: 6px solid #dc2626;
+    color: #333;
+    padding: 15px 20px;
+    border-radius: 4px;
+    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+    min-width: 250px;
+    animation: slideIn 0.3s ease-out forwards;
+    display: flex;
+    flex-direction: column;
+}
+
+.toast strong {
+    color: #b91c1c;
+    font-size: 14px;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.toast span {
+    font-size: 13px;
+    color: #555;
+}
+
+
+/* --- NOVA NAV BAR INTEGRADA --- */
+/* NAVEGAÇÃO ESTILO TABS (PADRÃO V20) */
+header {
+    display: block;
+    border-bottom: 2px solid #ccfbf1;
+    margin-bottom: 20px;
+}
+
+.tab-nav {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+    padding-bottom: 0;
+}
+
+.tab-link {
+    text-decoration: none;
+    padding: 10px 15px;
+    cursor: pointer;
+    font-weight: 600;
+    color: #64748b;
+    border-radius: 8px 8px 0 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    transition: all 0.2s;
+    background: #f8fafc;
+    margin-bottom: -2px;
+    /* Faz a aba "sentar" na linha do header */
+}
+
+.tab-link:hover {
+    background: #f0fdfa;
+    color: #0f766e;
+}
+
+/* Aba ativa: muda a cor e sobe uma borda verde */
+.tab-link.active {
+    background: #ffffff;
+    color: #0f766e;
+    border-color: #ccfbf1;
+    border-top: 3px solid #0f766e;
+    z-index: 10;
+}
+
+/* Ajuste no body para a Nav não sobrepor com padding */
+body {
+    padding: 0;
+    /* Removemos o padding do body para a nav encostar nas bordas */
+}
+
+/* Criamos um wrapper para o conteúdo manter o padding de 20px */
+.content-wrapper {
+    padding: 20px;
+}
+
+/* Estilo para a barra de rolagem do painel de erro */
+.panel-error::-webkit-scrollbar {
+    width: 8px;
+}
+
+.panel-error::-webkit-scrollbar-track {
+    background: #fef2f2;
+}
+
+.panel-error::-webkit-scrollbar-thumb {
+    background: #fca5a5;
+    border-radius: 4px;
+}
+
+.panel-error::-webkit-scrollbar-thumb:hover {
+    background: #ef4444;
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes fadeOut {
+    to {
+        opacity: 0;
+        transform: translateX(100%);
+    }
+}
