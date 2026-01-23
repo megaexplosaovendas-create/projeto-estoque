@@ -15,6 +15,36 @@ const firebaseConfig = {
 };
 
 
+// Garante que o botão "Novo Produto" do HTML consiga encontrar a função
+window.openModal = function () {
+    console.log("Abrindo modal para novo item...");
+    const modal = document.getElementById('modal');
+
+    if (modal) {
+        // Exibe o modal
+        modal.style.display = 'flex';
+
+        // LIMPEZA CRUCIAL: Limpa o ID de edição para o sistema entender que é um NOVO produto
+        if (document.getElementById('editIndex')) document.getElementById('editIndex').value = "";
+
+        // Limpa os outros campos
+        if (document.getElementById('inpName')) document.getElementById('inpName').value = "";
+        if (document.getElementById('inpAliases')) document.getElementById('inpAliases').value = "";
+        if (document.getElementById('inpQty')) document.getElementById('inpQty').value = "";
+
+        // Altera o título para não confundir com edição
+        if (document.getElementById('modalTitle')) document.getElementById('modalTitle').innerText = "Novo Produto";
+
+        // Coloca o cursor no nome automaticamente
+        setTimeout(() => {
+            if (document.getElementById('inpName')) document.getElementById('inpName').focus();
+        }, 100);
+    } else {
+        console.error("Erro: Elemento 'modal' não encontrado no HTML.");
+    }
+};
+
+
 if (typeof firebase !== 'undefined' && !firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
 }
@@ -129,35 +159,63 @@ async function deletarProdutoBackend(item_id) {
 // --- 3. BOTÃO SALVAR ---
 
 async function saveProduct() {
+    const idOriginal = document.getElementById('editIndex').value;
+    const nome = document.getElementById('inpName').value;
+
+    // Se for uma EDIÇÃO, mostramos o modal de confirmação primeiro
+    if (idOriginal) {
+        document.getElementById('confirmMessage').innerText = `Deseja salvar as alterações de "${nome}"?`;
+        document.getElementById('confirmModal').style.display = 'flex';
+
+        // Configuramos o botão "Sim"
+        document.getElementById('btnConfirmYes').onclick = async () => {
+            document.getElementById('confirmModal').style.display = 'none';
+            await executarEnvioDados(); // Função que realmente envia
+        };
+
+        // Configuramos o botão "Não"
+        document.getElementById('btnConfirmNo').onclick = () => {
+            document.getElementById('confirmModal').style.display = 'none';
+        };
+        return; // Para a execução aqui até o usuário clicar em algo
+    }
+
+    // Se for produto NOVO, envia direto
+    await executarEnvioDados();
+}
+
+// Criamos essa função separada para não repetir código
+async function executarEnvioDados() {
+    const idOriginal = document.getElementById('editIndex').value;
     const nome = document.getElementById('inpName').value;
     const aliases = document.getElementById('inpAliases').value;
     const qty = document.getElementById('inpQty').value;
 
     const produto = {
         nome_produto: nome,
-        localizacao: aliases, // Seus aliases ficam aqui
+        item_id: idOriginal || nome.toUpperCase().replace(/\s+/g, '-'),
+        localizacao: aliases,
         estoque_atual: Number(qty)
     };
 
     try {
-        const res = await fetch(`${API_URL}/add`, {
-            method: 'POST',
+        const url = idOriginal ? `${API_URL}/edit/${idOriginal}` : `${API_URL}/add`;
+        const method = idOriginal ? 'PUT' : 'POST';
+
+        const res = await fetch(url, {
+            method: method,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(produto)
         });
 
-        if (res.ok) {
-            showToast('Produto salvo!', 'success');
+        const resposta = await res.json();
+        if (res.ok && resposta.success) {
+            showToast('Operação realizada com sucesso!', 'success');
             closeModal();
-
-            // --- O PONTO CHAVE É AQUI ---
-            // Recarrega a lista do servidor para que o executarBaixaPorTexto 
-            // passe a reconhecer esse novo SKU imediatamente.
-            await carregarProdutos();
-            render();
+            carregarProdutos();
         }
     } catch (e) {
-        showToast('Erro ao salvar produto.', 'error');
+        showToast('Erro ao processar dados.', 'error');
     }
 }
 
@@ -165,103 +223,109 @@ async function saveProduct() {
 
 function render() {
     const tbody = document.getElementById('tbody');
-    const termo = document.getElementById('search') ? document.getElementById('search').value.toLowerCase() : '';
+    const termo = document.getElementById('search').value.toLowerCase();
+    const filtroStatus = document.getElementById('filterOrder').value;
 
     tbody.innerHTML = '';
 
-    const filtrados = listaProdutos.filter(p => {
-        const nome = p.nome_produto ? p.nome_produto.toLowerCase() : '';
-        const sku = p.item_id ? p.item_id.toLowerCase() : '';
-        const local = p.localizacao ? p.localizacao.toLowerCase() : '';
-        return nome.includes(termo) || sku.includes(termo) || local.includes(termo);
-    });
+    // 1. Filtragem por texto e SKU
+    let filtrados = listaProdutos.filter(p =>
+        p.nome_produto.toLowerCase().includes(termo) ||
+        p.item_id.toLowerCase().includes(termo) ||
+        (p.localizacao || "").toLowerCase().includes(termo)
+    );
 
-    if (filtrados.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">Nenhum produto encontrado.</td></tr>';
-        return;
+    // 2. Filtro de Visão (Isolamento)
+    if (filtroStatus === 'esgotados') {
+        filtrados = filtrados.filter(p => p.estoque_atual <= 0);
+    } else if (filtroStatus === 'repor') {
+        filtrados = filtrados.filter(p => p.estoque_atual > 0 && p.estoque_atual < 6);
     }
 
-    filtrados.forEach((p) => {
+    // 3. Lógica de Ordenação
+    if (filtroStatus === 'nome') {
+        filtrados.sort((a, b) => a.nome_produto.localeCompare(b.nome_produto));
+    } else if (filtroStatus === 'maior_estoque') {
+        filtrados.sort((a, b) => b.estoque_atual - a.estoque_atual);
+    } else if (filtroStatus === 'estoque_baixo') {
+        filtrados.sort((a, b) => a.estoque_atual - b.estoque_atual);
+    }
+
+    // 4. Construção da Tabela
+    filtrados.forEach(p => {
         const tr = document.createElement('tr');
-
-        let statusHtml = "";
-        let tooltip = "";
-
-        // --- LÓGICA DE STATUS, CORES E TOOLTIP ---
-        if (p.estoque_atual <= 0) {
-            tooltip = "O produto acabou! Recomenda-se pausar o anúncio ou repor imediatamente.";
-            statusHtml = `<span class="tag-low" title="${tooltip}" style="background-color: #b91c1c; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; cursor: help;">ESGOTADO</span>`;
-            tr.style.backgroundColor = "#fee2e2";
-        } else if (p.estoque_atual < 6) {
-            tooltip = "Estoque de segurança atingido. Providencie a compra de novas unidades.";
-            statusHtml = `<span class="tag-low" title="${tooltip}" style="background-color: #f59e0b; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; cursor: help;">REPOR</span>`;
-            tr.style.backgroundColor = "#fff7ed";
-        } else {
-            tooltip = "O nível de estoque está adequado.";
-            statusHtml = `<span class="tag-ok" title="${tooltip}" style="background-color: #16a34a; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; cursor: help;">OK</span>`;
-        }
+        let statusColor = p.estoque_atual <= 0 ? "#ef4444" : (p.estoque_atual < 6 ? "#f59e0b" : "#10b981");
+        let statusText = p.estoque_atual <= 0 ? "ESGOTADO" : (p.estoque_atual < 6 ? "REPOR" : "OK");
 
         tr.innerHTML = `
-            <td style="vertical-align: middle;">
-        <strong>${p.nome_produto}</strong><br>
-        <small style="color:#666">${p.item_id} | ${p.localizacao || ''}</small>
-    </td>
-    <td style="display:flex; align-items:center; gap:5px; height: 100%; min-height: 50px; justify-content: center; border-bottom: none;">
-        <button onclick="alterarQtd('${p.item_id}', -1)" class="btn-mini">-</button>
-        <span id="qtd-${p.item_id}" style="font-weight:bold; min-width:30px; text-align:center;">${p.estoque_atual}</span>
-        <button onclick="alterarQtd('${p.item_id}', +1)" class="btn-mini">+</button>
-    </td>
-    
-    <td style="vertical-align: middle; padding-left: 30px;">
-        <div style="display: flex; justify-content: flex-start; align-items: center;">
-            ${statusHtml}
-        </div>
-    </td>
-
-    <td style="text-align:center; vertical-align: middle;">
-        <button onclick="preencherModal(${p.id})" class="action-btn btn-edit">✏️</button>
-        <button onclick="deletarProdutoBackend('${p.item_id}')" class="action-btn btn-del">🗑️</button>
-    </td>
+            <td><strong>${p.nome_produto}</strong><br><small>${p.item_id}</small></td>
+            <td style="text-align:center; font-weight:bold; font-size:1.1em;">${p.estoque_atual}</td>
+            <td><span style="background:${statusColor}; color:white; padding:3px 8px; border-radius:4px; font-size:0.8em;">${statusText}</span></td>
+            <td style="text-align:center; white-space: nowrap;">
+                <button onclick="preencherModal('${p.item_id}')" class="action-btn" title="Editar">✏️</button>
+                <button onclick="deleteProduct('${p.item_id}')" class="action-btn" style="background:#fee2e2; color:#ef4444; border:none; margin-left:5px;" title="Apagar">🗑️</button>
+            </td>
         `;
         tbody.appendChild(tr);
     });
 
-    atualizarAlertasEstoque();
-}
-function renderRow(item_id) {
-    const p = listaProdutos.find(prod => prod.item_id === item_id);
-    const span = document.getElementById(`qtd-${item_id}`);
-    if (span && p) span.innerText = p.estoque_atual;
+    if (typeof atualizarAlertasEstoque === "function") atualizarAlertasEstoque();
 }
 
-function alterarQtd(item_id, delta) {
-    const p = listaProdutos.find(prod => prod.item_id === item_id);
-    if (p) {
-        const novaQtd = p.estoque_atual + delta;
-        if (novaQtd < 0) return;
-        atualizarEstoqueBackend(item_id, novaQtd);
+function render() {
+    const tbody = document.getElementById('tbody');
+    const termo = document.getElementById('search').value.toLowerCase();
+    const filtroStatus = document.getElementById('filterOrder').value;
+
+    tbody.innerHTML = '';
+
+    let filtrados = listaProdutos.filter(p =>
+        p.nome_produto.toLowerCase().includes(termo) ||
+        p.item_id.toLowerCase().includes(termo) ||
+        (p.localizacao || "").toLowerCase().includes(termo)
+    );
+
+    if (filtroStatus === 'esgotados') {
+        filtrados = filtrados.filter(p => p.estoque_atual <= 0);
+    } else if (filtroStatus === 'repor') {
+        filtrados = filtrados.filter(p => p.estoque_atual > 0 && p.estoque_atual < 6);
     }
-}
 
-// ... Restante das funções (openModal, closeModal, showToast, preencherModal) mantêm-se iguais
-function openModal() {
-    document.getElementById('modal').style.display = 'flex';
-    document.getElementById('editIndex').value = '';
-    document.getElementById('inpName').value = '';
-    document.getElementById('inpAliases').value = '';
-    document.getElementById('inpQty').value = '';
-}
-
-function preencherModal(id) {
-    const p = listaProdutos.find(prod => prod.id == id);
-    if (p) {
-        openModal();
-        document.getElementById('editIndex').value = p.id;
-        document.getElementById('inpName').value = p.nome_produto;
-        document.getElementById('inpAliases').value = p.localizacao;
-        document.getElementById('inpQty').value = p.estoque_atual;
+    // Ordenação (mantendo a lógica anterior)
+    if (filtroStatus === 'nome') {
+        filtrados.sort((a, b) => a.nome_produto.localeCompare(b.nome_produto));
+    } else if (filtroStatus === 'maior_estoque') {
+        filtrados.sort((a, b) => b.estoque_atual - a.estoque_atual);
     }
+
+    filtrados.forEach(p => {
+        const tr = document.createElement('tr');
+
+        // --- RECUPERANDO AS CORES DE FUNDO DA LINHA ---
+        if (p.estoque_atual <= 0) {
+            tr.style.backgroundColor = "#ff8888"; // Vermelho bem clarinho para esgotado
+        } else if (p.estoque_atual < 6) {
+            tr.style.backgroundColor = "#fffbeb"; // Amarelo clarinho para repor
+        }
+
+        let statusColor = p.estoque_atual <= 0 ? "#ef4444" : (p.estoque_atual < 6 ? "#f59e0b" : "#10b981");
+        let statusText = p.estoque_atual <= 0 ? "ESGOTADO" : (p.estoque_atual < 6 ? "REPOR" : "OK");
+
+        tr.innerHTML = `
+            <td><strong>${p.nome_produto}</strong><br><small>${p.item_id}</small></td>
+            <td style="text-align:center; font-weight:bold; font-size:1.1em;">${p.estoque_atual}</td>
+            <td><span style="background:${statusColor}; color:white; padding:3px 8px; border-radius:4px; font-size:0.8em;">${statusText}</span></td>
+            <td style="text-align:center; white-space: nowrap;">
+                <button onclick="preencherModal('${p.item_id}')" class="action-btn" title="Editar">✏️</button>
+                <button onclick="deleteProduct('${p.item_id}')" class="action-btn" style="background:#fee2e2; color:#ef4444; border:none; margin-left:5px;" title="Apagar">🗑️</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    if (typeof atualizarAlertasEstoque === "function") atualizarAlertasEstoque();
 }
+
 
 function closeModal() {
     document.getElementById('modal').style.display = 'none';
@@ -283,12 +347,15 @@ async function processPDF(input) {
     const files = input.files;
     if (!files.length) return;
 
-    // CAPTURA A DATA AQUI (Antes de começar o processamento)
     const seletor = document.getElementById('dataLancamento');
     const dataEscolhida = seletor && seletor.value ? seletor.value : new Date().toISOString().split('T')[0];
 
+    let totalItensAbatidos = 0;
+    let itensNaoEncontrados = []; // <--- Lista começa vazia aqui
     const log = document.getElementById('log');
-    if (log) log.innerText = `> [${dataEscolhida}] Processando ${files.length} arquivo(s)...`;
+
+    // Limpa a lista visual antes de começar um novo upload
+    document.getElementById('errorList').innerHTML = "";
 
     for (const file of files) {
         const reader = new FileReader();
@@ -296,15 +363,59 @@ async function processPDF(input) {
             const typedarray = new Uint8Array(this.result);
             try {
                 const pdf = await pdfjsLib.getDocument(typedarray).promise;
-                let textoExtraido = "";
+
                 for (let i = 1; i <= pdf.numPages; i++) {
                     const page = await pdf.getPage(i);
                     const content = await page.getTextContent();
-                    textoExtraido += content.items.map(item => item.str).join(" ");
+
+                    let rows = {};
+                    let rowKeys = [];
+                    content.items.forEach(item => {
+                        let y = item.transform[5];
+                        let foundKey = rowKeys.find(key => Math.abs(key - y) < 5);
+                        if (foundKey !== undefined) rows[foundKey].push(item.str);
+                        else { rows[y] = [item.str]; rowKeys.push(y); }
+                    });
+
+                    rowKeys.sort((a, b) => b - a);
+
+                    for (let y of rowKeys) {
+                        let lineText = rows[y].join(' ');
+                        let match = lineText.match(/(.*?)\s+(?:x|X|×|☑|v)\s*(\d+)\s*$/);
+
+                        // --- O BLOCO QUE VOCÊ PERGUNTOU FICA AQUI ---
+                        if (match) {
+                            let skuExtraido = match[1].trim();
+                            let qtdVenda = parseInt(match[2]);
+
+                            const encontrado = await identificarEBaixarEstoque(skuExtraido, qtdVenda, file.name, dataEscolhida);
+
+                            if (encontrado) {
+                                totalItensAbatidos += qtdVenda;
+                            } else {
+                                // Lógica de Unificação para não repetir SKUs na lateral
+                                let erroExistente = itensNaoEncontrados.find(e => e.sku === skuExtraido);
+                                if (erroExistente) {
+                                    erroExistente.qtd += qtdVenda;
+                                } else {
+                                    itensNaoEncontrados.push({
+                                        sku: skuExtraido,
+                                        qtd: qtdVenda
+                                    });
+                                }
+                            }
+                        }
+                        // --- FIM DO BLOCO ---
+                    }
                 }
 
-                // PASSAMOS A DATA ESCOLHIDA PARA A PRÓXIMA FUNÇÃO
-                await executarBaixaPorTexto(textoExtraido.toUpperCase(), file.name, dataEscolhida);
+                // Finalização do processamento
+                carregarProdutos(); // Atualiza a tabela
+                renderErrorList(itensNaoEncontrados); // ✅ Atualiza a lateral com SKUs únicos
+
+                if (totalItensAbatidos > 0) {
+                    showToast(`Sucesso: ${totalItensAbatidos} itens abatidos.`, 'success');
+                }
 
             } catch (err) {
                 console.error("Erro no PDF:", err);
@@ -342,7 +453,7 @@ async function executarBaixaPorTexto(texto, nomeArquivo) {
             baixasRealizadas++;
             const novaQtd = Number(produto.estoque_atual) - 1;
             await atualizarEstoqueBackend(produto.item_id, novaQtd);
-            
+
             if (log) log.innerText = `> [${nomeArquivo}] Baixa: ${produto.nome_produto} (-1)\n` + log.innerText;
         }
     }
@@ -361,32 +472,37 @@ function atualizarAlertasEstoque() {
     // Filtra produtos com estoque menor que 6
     const criticos = listaProdutos.filter(p => p.estoque_atual < 6);
 
-    // Limpa a lista para reconstruir os alertas
     shortageList.innerHTML = "";
 
     if (criticos.length > 0) {
         criticos.forEach(p => {
             const li = document.createElement('li');
-            li.style.marginBottom = "8px";
-            li.style.padding = "5px";
-            li.style.listStyle = "none";
+            // --- ESTILO DE CLIQUE ---
+            li.style.cursor = "pointer";
+            li.style.transition = "background 0.2s";
+            li.style.padding = "8px";
             li.style.borderBottom = "1px solid #fecaca";
 
-            // 🔴 para 0 ou menos, ⚠️ para 1 a 4
+            // Efeito visual ao passar o mouse
+            li.onmouseover = () => li.style.background = "#fee2e2";
+            li.onmouseout = () => li.style.background = "transparent";
+
+            // --- AÇÃO DE CLIQUE: Chama a função que já existe para abrir o modal ---
+            li.onclick = () => preencherModal(p.item_id);
+
             const icone = p.estoque_atual <= 0 ? "🔴" : "⚠️";
             const corTexto = p.estoque_atual <= 0 ? "#b91c1c" : "#d97706";
 
             li.innerHTML = `
-                <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; justify-content: space-between; align-items: center; pointer-events: none;">
                     <strong style="color: ${corTexto}">${icone} ${p.nome_produto}</strong>
                     <span style="font-weight: bold;">${p.estoque_atual} un</span>
                 </div>
-                <small style="color: #666; font-size: 0.85em;">SKU: ${p.item_id}</small>
+                <small style="color: #666; font-size: 0.85em; pointer-events: none;">SKU: ${p.item_id} (Clique para editar)</small>
             `;
             shortageList.appendChild(li);
         });
     } else {
-        // Caso não haja nenhum item abaixo de 5
         shortageList.innerHTML = '<li style="color:#16a34a; font-style:italic;">✅ Nenhum item em falta</li>';
     }
 }
@@ -424,54 +540,72 @@ async function registrarVendaNoFirebase(nomeProduto, qtd, dataManual) {
 // --- PROCESSAMENTO DE PDF ATUALIZADO ---
 
 async function processPDF(input) {
+    document.getElementById('errorList').innerHTML = ""; // Limpa a lista visual antes de começar
     const files = input.files;
     if (!files.length) return;
 
-    // 1. CAPTURA A DATA DO SELETOR (Essencial para o Analytics)
+    // 1. CAPTURA A DATA DO SELETOR
     const seletor = document.getElementById('dataLancamento');
     const dataEscolhida = seletor && seletor.value ? seletor.value : new Date().toISOString().split('T')[0];
 
     let totalItensAbatidos = 0;
+    let itensNaoEncontrados = []; // ✅ ADICIONADO: Criando a lista de erros
     const log = document.getElementById('log');
-    
+
     for (const file of files) {
         const reader = new FileReader();
         reader.onload = async function () {
             const typedarray = new Uint8Array(this.result);
             try {
                 const pdf = await pdfjsLib.getDocument(typedarray).promise;
-                
+
                 for (let i = 1; i <= pdf.numPages; i++) {
                     const page = await pdf.getPage(i);
                     const content = await page.getTextContent();
-                    
+
                     let rows = {};
                     let rowKeys = [];
                     content.items.forEach(item => {
-                        let y = item.transform[5]; 
+                        let y = item.transform[5];
                         let foundKey = rowKeys.find(key => Math.abs(key - y) < 5);
-                        if(foundKey !== undefined) rows[foundKey].push(item.str);
+                        if (foundKey !== undefined) rows[foundKey].push(item.str);
                         else { rows[y] = [item.str]; rowKeys.push(y); }
                     });
 
-                    rowKeys.sort((a,b) => b - a);
-                    
-                    for(let y of rowKeys) {
-                        let lineText = rows[y].join(' '); 
+                    rowKeys.sort((a, b) => b - a);
+
+                    for (let y of rowKeys) {
+                        let lineText = rows[y].join(' ');
                         let match = lineText.match(/(.*?)\s+(?:x|X|×|☑|v)\s*(\d+)\s*$/);
 
-                        if(match) {
-                            let skuExtraido = match[1].trim(); 
-                            let qtdVenda = parseInt(match[2]); 
+                        if (match) {
+                            let skuExtraido = match[1].trim();
+                            let qtdVenda = parseInt(match[2]);
 
-                            // 2. PASSA A DATA ESCOLHIDA PARA A BAIXA
-                            await identificarEBaixarEstoque(skuExtraido, qtdVenda, file.name, dataEscolhida);
-                            totalItensAbatidos += qtdVenda;
+                            // Tentamos baixar o estoque
+                            const encontrado = await identificarEBaixarEstoque(skuExtraido, qtdVenda, file.name, dataEscolhida);
+
+                            if (encontrado) {
+                                totalItensAbatidos += qtdVenda;
+                            } else {
+                                // Se NÃO achou, vai para a lista lateral
+                                itensNaoEncontrados.push({
+                                    sku: skuExtraido,
+                                    arquivo: file.name,
+                                    qtd: qtdVenda
+                                });
+                            }
                         }
                     }
                 }
+
+                // ✅ FINALIZAÇÃO: Atualiza a tela e a lista de erros
                 carregarProdutos();
-                showToast(`Sucesso: ${totalItensAbatidos} itens processados.`, 'success');
+                renderErrorList(itensNaoEncontrados); // Chama a função que desenha na lateral
+
+                if (totalItensAbatidos > 0) {
+                    showToast(`Sucesso: ${totalItensAbatidos} itens processados.`, 'success');
+                }
 
             } catch (err) {
                 console.error("Erro no PDF:", err);
@@ -486,46 +620,175 @@ async function processPDF(input) {
 
 async function identificarEBaixarEstoque(skuRaw, qtd, nomeArquivo, dataManual) {
     const log = document.getElementById('log');
-    
-    // Normalização robusta
+
+    // Função para limpar SKU: Remove tudo que não é letra ou número
     const normalizar = (t) => t.toUpperCase()
-        .replace(/[^A-Z0-9]/g, '')
+        .replace(/[^A-Z0-9]/g, '') // Remove traços, espaços, +MIC, etc.
         .replace(/O/g, '0')
-        .replace(/I/g, '1')
-        .replace(/L/g, '1');
+        .replace(/I/g, '1');
 
     const skuBusca = normalizar(skuRaw);
 
-    // BUSCA MELHORADA: Procura por ID, Localização (Aliases) ou fragmento
+    // BUSCA FLEXÍVEL
     const produto = listaProdutos.find(p => {
-        const idFull = normalizar(p.item_id || "");
-        const localFull = normalizar(p.localizacao || "");
-        const nomeFull = normalizar(p.nome_produto || "");
+        const idBase = normalizar(p.item_id || "");
+        const localizacao = normalizar(p.localizacao || "");
 
-        // Se o SKU do PDF é "D3204MIC" e seu ID é "D3204", ele deve encontrar.
-        return idFull === skuBusca || 
-               localFull.includes(skuBusca) || 
-               skuBusca.includes(idFull) ||
-               (skuBusca.length > 3 && nomeFull.includes(skuBusca));
+        // Verifica se o SKU do PDF bate com o ID ou se está nos Aliases (localizacao)
+        return idBase === skuBusca ||
+            localizacao.includes(skuBusca) ||
+            skuBusca.includes(idBase);
     });
 
     if (produto) {
         const novaQtd = Number(produto.estoque_atual) - qtd;
-        
-        // 1. Atualiza SQL Backend
-        await atualizarEstoqueBackend(produto.item_id, novaQtd);
-        
-        // 2. Atualiza Firebase Analytics (Top 5 e Gráficos)
-        await registrarVendaNoFirebase(produto.nome_produto, qtd, dataManual);
-        
-        produto.estoque_atual = novaQtd;
 
-        if (log) {
-            log.innerText = `> [${nomeArquivo}] Baixa: ${produto.nome_produto} (-${qtd})\n` + log.innerText;
-        }
+        // 1. Atualiza seu Banco de Dados principal
+        await atualizarEstoqueBackend(produto.item_id, novaQtd);
+
+        // 2. Atualiza o Firebase (Analytics/Top 10)
+        await registrarVendaNoFirebase(produto.nome_produto, qtd, dataManual);
+
+        produto.estoque_atual = novaQtd;
+        return true; // ACHOU! (Não vai para a lista de erros)
     } else {
-        console.warn(`⚠️ SKU não encontrado: ${skuRaw}`);
-        // Opcional: mostrar no log do rodapé para você saber o que falhou
-        if (log) log.innerText = `> ❌ NÃO ENCONTRADO: ${skuRaw}\n` + log.innerText;
+        console.warn(`SKU REALMENTE NÃO ENCONTRADO: ${skuRaw}`);
+        return false; // NÃO ACHOU! (Vai para a lista de erros)
     }
 }
+
+// --- FUNÇÃO PARA RENDERIZAR OS ITENS NÃO ENCONTRADOS NA SIDEBAR ---
+function renderErrorList(items) {
+    const list = document.getElementById('errorList');
+    if (!list) return;
+
+    if (items.length === 0) {
+        list.innerHTML = '<li style="color:#166534; font-style:italic;">✅ Tudo identificado!</li>';
+        return;
+    }
+
+    list.innerHTML = items.map(err => `
+        <li style="border-bottom: 1px solid #fecaca; padding: 8px 0; display: flex; justify-content: space-between; align-items: center;">
+            <span style="color:#b91c1c; font-weight: bold; font-family: monospace;">SKU não encontrado: ${err.sku}</span>
+            <button onclick="copiarTexto('${err.sku}')" style="cursor:pointer; background:#fff1f2; border:1px solid #fca5a5; color:#991b1b; border-radius:4px; padding:2px 8px; font-size:10px;">COPIAR</button>
+        </li>
+    `).join('');
+}
+
+
+// --- FUNÇÃO AUXILIAR PARA COPIAR O SKU ---
+function copiarSKU(texto) {
+    navigator.clipboard.writeText(texto).then(() => {
+        showToast(`SKU "${texto}" copiado!`, "info");
+    }).catch(err => {
+        console.error('Erro ao copiar:', err);
+    });
+}
+
+
+// Função para copiar o SKU para a área de transferência
+function copiarTexto(texto) {
+    if (!texto) return;
+
+    // Tenta usar a API moderna de clipboard
+    navigator.clipboard.writeText(texto).then(() => {
+        showToast(`SKU "${texto}" copiado!`, "info");
+    }).catch(err => {
+        // Fallback para navegadores antigos ou sem permissão
+        const input = document.createElement('input');
+        input.value = texto;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+        showToast(`SKU "${texto}" copiado!`, "info");
+    });
+}
+
+// --- CSS EXTRA PARA A LISTA (Opcional, adicione no seu style.css ou tag <style>) ---
+/* #errorList {
+    max-height: 300px;
+    overflow-y: auto;
+    padding-right: 5px;
+}
+#errorList::-webkit-scrollbar { width: 4px; }
+#errorList::-webkit-scrollbar-thumb { background: #fca5a5; border-radius: 10px; }
+*/
+function ordenarProdutos(criterio) {
+    if (criterio === 'nome') {
+        listaProdutos.sort((a, b) => a.nome_produto.localeCompare(b.nome_produto));
+    } else if (criterio === 'nome_desc') {
+        listaProdutos.sort((a, b) => b.nome_produto.localeCompare(a.nome_produto));
+    }
+    else if (criterio === 'esgotados') {
+        // Coloca quem tem zero ou menos no topo
+        listaProdutos.sort((a, b) => a.estoque_atual - b.estoque_atual);
+    } else if (criterio === 'repor') {
+        // Coloca quem está entre 1 e 5 no topo
+        listaProdutos.sort((a, b) => {
+            const aRepor = (a.estoque_atual > 0 && a.estoque_atual < 6) ? 0 : 1;
+            const bRepor = (b.estoque_atual > 0 && b.estoque_atual < 6) ? 0 : 1;
+            return aRepor - bRepor;
+        });
+    } else if (criterio === 'estoque_baixo') {
+        listaProdutos.sort((a, b) => a.estoque_atual - b.estoque_atual);
+    } else if (criterio === 'maior_estoque') {
+        listaProdutos.sort((a, b) => b.estoque_atual - a.estoque_atual);
+    } else if (criterio === 'mais_vendidos') {
+        listaProdutos.sort((a, b) => (b.vendas_qtd || 0) - (a.vendas_qtd || 0));
+    } else if (criterio === 'recentes') {
+        listaProdutos.sort((a, b) => b.id - a.id);
+    }
+
+    render();
+}
+
+// TORNA AS FUNÇÕES DISPONÍVEIS PARA O HTML (Escopo Global)
+
+window.preencherModal = function (id) {
+    console.log("Abrindo edição para o SKU:", id);
+
+    // Procura o produto na sua lista global
+    const p = listaProdutos.find(prod => prod.item_id === id);
+
+    if (p) {
+        // Abre o modal
+        const modal = document.getElementById('modal');
+        if (modal) modal.style.display = 'flex';
+
+        // Preenche os campos (Certifique-se que os IDs batem com seu HTML)
+        if (document.getElementById('editIndex')) document.getElementById('editIndex').value = p.item_id;
+        if (document.getElementById('inpName')) document.getElementById('inpName').value = p.nome_produto;
+        if (document.getElementById('inpAliases')) document.getElementById('inpAliases').value = p.localizacao || "";
+        if (document.getElementById('inpQty')) document.getElementById('inpQty').value = p.estoque_atual;
+
+        if (document.getElementById('modalTitle')) document.getElementById('modalTitle').innerText = "Editar Produto";
+    } else {
+        console.error("Erro: Produto não encontrado na lista.");
+    }
+};
+
+window.deleteProduct = async function (id) {
+    if (!confirm(`⚠️ Tem certeza que deseja excluir o produto ${id}?`)) return;
+
+    try {
+        // Ajuste a URL para a sua rota de delete correta
+        const res = await fetch(`${API_URL}/delete/${id}`, { method: 'DELETE' });
+
+        if (res.ok) {
+            alert('Produto removido com sucesso!');
+            // Chama a função que recarrega os dados do banco
+            if (typeof carregarProdutos === "function") {
+                carregarProdutos();
+            } else {
+                location.reload(); // Recarrega a página se não tiver a função
+            }
+        } else {
+            alert('Erro ao excluir o produto do banco de dados.');
+        }
+    } catch (error) {
+        console.error("Erro na requisição de delete:", error);
+        alert('Erro de conexão ao tentar excluir.');
+    }
+};
+

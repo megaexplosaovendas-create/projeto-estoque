@@ -394,6 +394,27 @@ body {
     background: #ef4444;
 }
 
+/* Define uma altura máxima para a lista de produtos */
+.table-container {
+    max-height: 65vh;
+    /* Ocupa 65% da altura da tela do computador */
+    overflow-y: auto;
+    /* Ativa o scroll vertical */
+    margin-top: 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+/* Deixa o cabeçalho da tabela fixo no topo enquanto você desce a lista */
+thead th {
+    position: sticky;
+    top: 0;
+    background-color: #f8fafc;
+    /* Cor de fundo para não ficar transparente ao rolar */
+    z-index: 10;
+    box-shadow: 0 2px 2px -1px rgba(0, 0, 0, 0.1);
+}
+
 @keyframes slideIn {
     from {
         transform: translateX(100%);

@@ -152,10 +152,28 @@
             </div>
 
             <div>
-                <div class="toolbar">
-                    <input type="text" id="search" class="search-box" placeholder="🔍 Buscar SKU (Atalho: /)"
-                        onkeyup="render()">
-                    <button class="btn-add" onclick="openModal()">➕ Novo Produto (F2)</button>
+
+                <div class="toolbar" style="display: flex; flex-direction: column; gap: 15px;">
+                    <div style="display: flex; gap: 10px; width: 100%;">
+                        <input type="text" id="search" class="search-box" style="flex-grow: 1;"
+                            placeholder="🔍 Buscar SKU (Atalho: /)" onkeyup="render()">
+                        <button class="btn-add" onclick="openModal()">➕ Novo Produto (F2)</button>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 20px; width: fit-content;">
+                        <label
+                            style="font-size: 0.75em; font-weight: 800; color: #94a3b8; text-transform: uppercase;">Ordenar por:</label>
+                        <select id="filterOrder" onchange="ordenarProdutos(this.value)" class="search-box"
+                            style="width: 140px; margin: 0; padding: 2px 5px; height: 30px; font-size: 0.8em; border-color: #e2e8f0; background: #f8fafc;">
+                            <option value="nome">A-Z</option>
+                            <option value="nome_desc">Z-A</option>
+                            <option value="maior_estoque"> Maior Estoque</option>
+                            <option value="estoque_baixo">Menor Estoque</option>
+                            <option value="recentes"> Mais Recentes</option>
+                            <option value="esgotados"> Esgotados</option>
+                            <option value="repor"> Para Repor</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="table-container">
@@ -199,11 +217,31 @@
         </div>
     </div>
 
+
+    <div id="confirmModal"
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:2000; justify-content:center; align-items:center;">
+        <div
+            style="background:white; padding:25px; border-radius:12px; width:90%; max-width:400px; text-align:center; box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+            <span class="material-icons" style="font-size:48px; color: #f59e0b;">help_outline</span>
+            <h3 id="confirmTitle" style="margin:15px 0 10px;">Confirmar Alteração</h3>
+            <p id="confirmMessage" style="color:#64748b; margin-bottom:25px;">Tem certeza que deseja salvar as
+                alterações?</p>
+            <div style="display:flex; gap:10px; justify-content:center;">
+                <button id="btnConfirmNo"
+                    style="padding:10px 25px; border-radius:8px; border:1px solid #cbd5e1; background:white; cursor:pointer; font-weight:bold;">Não</button>
+                <button id="btnConfirmYes"
+                    style="padding:10px 25px; border-radius:8px; border:none; background:#0f766e; color:white; cursor:pointer; font-weight:bold;">Sim,
+                    Salvar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="/js/app.js"></script>
 
 </html>
+
 </body>
 
 </html>
