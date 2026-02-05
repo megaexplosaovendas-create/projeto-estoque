@@ -14,6 +14,50 @@ const firebaseConfig = {
     databaseURL: "https://controle-de-estoque-4a308-default-rtdb.firebaseio.com/"
 };
 
+// --- SISTEMA DE LOG EM TEMPO REAL PARA UPLOAD ---
+(function () {
+    const logDiv = document.getElementById('log');
+    if (!logDiv) return;
+
+    const originalLog = console.log;
+
+    // 1. Interceptador de Logs (Apenas para exibir as linhas no log)
+    console.log = function (...args) {
+        originalLog.apply(console, args);
+
+        const message = args.map(arg => typeof arg === 'object' ? (Array.isArray(arg) ? `Array(${arg.length})` : JSON.stringify(arg)) : arg).join(' ');
+
+        if (message.includes('Analytics:') || message.includes('Dados carregados')) {
+            const linha = document.createElement('div');
+            linha.style.padding = "2px 5px";
+            linha.style.borderLeft = "3px solid #0f766e";
+            linha.style.fontSize = "0.85em";
+            linha.style.color = message.includes('✅') ? "#10b981" : "inherit";
+            linha.textContent = `> ${message}`;
+            logDiv.insertBefore(linha, logDiv.firstChild);
+
+            // Limite de linhas para não pesar
+            if (logDiv.childNodes.length > 50) logDiv.removeChild(logDiv.lastChild);
+        }
+    };
+
+    // 2. FUNÇÃO GLOBAL PARA O RESUMO (Você chama ela lá no final do PDF)
+    window.gerarResumoFinalLog = function (quantidade) {
+        const resumo = document.createElement('div');
+        resumo.style.cssText = "background: linear-gradient(90deg, #134e4a, #0f766e); color: white; padding: 12px; margin: 10px 0; border-radius: 8px; font-weight: bold; border-left: 6px solid #2dd4bf; box-shadow: 0 4px 10px rgba(0,0,0,0.1);";
+
+        resumo.innerHTML = `
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span style="font-size: 1.5em;">📦</span>
+                <div>
+                    <div style="font-size: 1.1em;">Leitura Concluída</div>
+                    <div style="color: #2dd4bf; font-size: 0.9em;">Volume Total: ${quantidade} itens processados na Base V20</div>
+                </div>
+            </div>
+        `;
+        logDiv.insertBefore(resumo, logDiv.firstChild);
+    };
+})();
 
 // Garante que o botão "Novo Produto" do HTML consiga encontrar a função
 window.openModal = function () {
@@ -249,7 +293,13 @@ function render() {
         filtrados.sort((a, b) => b.estoque_atual - a.estoque_atual);
     } else if (filtroStatus === 'estoque_baixo') {
         filtrados.sort((a, b) => a.estoque_atual - b.estoque_atual);
+    } else if (filtroStatus === 'recentes') {
+        filtrados.sort((a, b) => {
+            // b - a garante que o mais novo (data maior) fique no topo
+            return new Date(b.updatedAt) - new Date(a.updatedAt);
+        });
     }
+
 
     // 4. Construção da Tabela
     filtrados.forEach(p => {
@@ -339,9 +389,38 @@ function showToast(msg, type = 'info') {
     div.innerHTML = `<strong>${type.toUpperCase()}</strong> <span>${msg}</span>`;
     container.appendChild(div);
     setTimeout(() => div.remove(), 3000);
+
 }
 
-// --- PROCESSAMENTO DE PDF (Baixa Automática) ---
+// Esta função sincroniza tudo o que está no banco com a tela
+window.sincronizarDados = async function () {
+    console.log("🔍 1. Buscando dados no servidor...");
+    try {
+        const response = await fetch('/api/vendas');
+
+        if (!response.ok) {
+            console.error("❌ Erro na rota /api/vendas. Status:", response.status);
+            return;
+        }
+
+        const dadosAtualizados = await response.json();
+
+        // SÓ ATUALIZA SE VIEREM DADOS REAIS
+        if (Array.isArray(dadosAtualizados) && dadosAtualizados.length > 0) {
+            window.vendasHistorico = dadosAtualizados;
+            console.log("✅ 2. Dados sincronizados! Total:", window.vendasHistorico.length);
+
+            // Chama as atualizações visuais
+            if (typeof renderizarTop10 === 'function') renderizarTop10();
+            if (typeof atualizarGraficos === 'function') atualizarGraficos();
+        } else {
+            console.warn("⚠️ O servidor retornou uma lista vazia.");
+        }
+
+    } catch (err) {
+        console.error("❌ Erro ao sincronizar dados:", err);
+    }
+}
 
 async function processPDF(input) {
     const files = input.files;
@@ -351,11 +430,10 @@ async function processPDF(input) {
     const dataEscolhida = seletor && seletor.value ? seletor.value : new Date().toISOString().split('T')[0];
 
     let totalItensAbatidos = 0;
-    let itensNaoEncontrados = []; // <--- Lista começa vazia aqui
+    let itensNaoEncontrados = [];
     const log = document.getElementById('log');
 
-    // Limpa a lista visual antes de começar um novo upload
-    document.getElementById('errorList').innerHTML = "";
+    console.log('📄 Iniciando processamento de PDF...');
 
     for (const file of files) {
         const reader = new FileReader();
@@ -383,7 +461,6 @@ async function processPDF(input) {
                         let lineText = rows[y].join(' ');
                         let match = lineText.match(/(.*?)\s+(?:x|X|×|☑|v)\s*(\d+)\s*$/);
 
-                        // --- O BLOCO QUE VOCÊ PERGUNTOU FICA AQUI ---
                         if (match) {
                             let skuExtraido = match[1].trim();
                             let qtdVenda = parseInt(match[2]);
@@ -393,7 +470,6 @@ async function processPDF(input) {
                             if (encontrado) {
                                 totalItensAbatidos += qtdVenda;
                             } else {
-                                // Lógica de Unificação para não repetir SKUs na lateral
                                 let erroExistente = itensNaoEncontrados.find(e => e.sku === skuExtraido);
                                 if (erroExistente) {
                                     erroExistente.qtd += qtdVenda;
@@ -404,27 +480,69 @@ async function processPDF(input) {
                                     });
                                 }
                             }
-                        }
-                        // --- FIM DO BLOCO ---
+                        } // Fim if match
+                    } // Fim for rowKeys
+                } // Fim for numPages
+
+                // ✅ PERSISTÊNCIA NO FIREBASE (Dentro do onload)
+                if (itensNaoEncontrados.length > 0) {
+                    for (const item of itensNaoEncontrados) {
+                        const skuKey = item.sku.trim().toUpperCase().replace(/[.#$[\]]/g, '_');
+                        await firebase.database().ref('skus_nao_encontrados/' + skuKey).set({
+                            sku: item.sku.trim().toUpperCase(),
+                            quantidade: item.qtd,
+                            dataDeteccao: new Date().toLocaleString('pt-BR'),
+                            arquivo: file.name
+                        });
                     }
                 }
 
-                // Finalização do processamento
-                carregarProdutos(); // Atualiza a tabela
-                renderErrorList(itensNaoEncontrados); // ✅ Atualiza a lateral com SKUs únicos
-
+                // ✅ ATUALIZAÇÃO DA TELA
+                if (typeof carregarProdutos === 'function') carregarProdutos();
                 if (totalItensAbatidos > 0) {
-                    showToast(`Sucesso: ${totalItensAbatidos} itens abatidos.`, 'success');
+                    showToast(`✅ Sucesso: ${totalItensAbatidos} itens processados.`, 'success');
+                    if (typeof sincronizarDados === 'function') sincronizarDados();
                 }
 
             } catch (err) {
-                console.error("Erro no PDF:", err);
+                console.error("❌ Erro no PDF:", err);
+                showToast("Erro ao processar arquivo.", "error");
             }
-        };
+        }; // Fim reader.onload
         reader.readAsArrayBuffer(file);
-    }
-    input.value = "";
+    } // Fim for files
+    input.value = ""; // Limpa o seletor de arquivos
 }
+
+
+
+
+
+/*function verificarFirebaseReady() {
+    return new Promise((resolve, reject) => {
+        if (typeof firebase === 'undefined') {
+            reject(new Error('Firebase não está carregado'));
+            return;
+        }
+ 
+        const maxTentativas = 50; // 5 segundos (50 x 100ms)
+        let tentativas = 0;
+ 
+        const intervalo = setInterval(() => {
+            tentativas++;
+            
+            if (firebase.database) {
+                clearInterval(intervalo);
+                resolve(true);
+            } else if (tentativas >= maxTentativas) {
+                clearInterval(intervalo);
+                reject(new Error('Timeout: Firebase não inicializou'));
+            }
+        }, 100);
+    });
+}*/
+
+
 
 let ultimasFalhasDetectadas = []; // Variável global para consulta
 // Note que agora incluí o terceiro parâmetro: dataEscolhida
@@ -505,6 +623,11 @@ function atualizarAlertasEstoque() {
     } else {
         shortageList.innerHTML = '<li style="color:#16a34a; font-style:italic;">✅ Nenhum item em falta</li>';
     }
+
+    // No final do try do registrarVendaNoFirebase:
+    if (typeof carregarHistoricoVendas === 'function') {
+        carregarHistoricoVendas();
+    }
 }
 
 async function registrarVendaNoFirebase(nomeProduto, qtd, dataManual) {
@@ -535,9 +658,8 @@ async function registrarVendaNoFirebase(nomeProduto, qtd, dataManual) {
     }
 }
 
-// --- PROCESSAMENTO DE PDF ATUALIZADO (Baixa com Kits) ---
 
-// --- PROCESSAMENTO DE PDF ATUALIZADO ---
+// --- PROCESSAMENTO DE PDF ATUALIZADO (Baixa com Kits) ---
 
 async function processPDF(input) {
     document.getElementById('errorList').innerHTML = ""; // Limpa a lista visual antes de começar
@@ -603,8 +725,38 @@ async function processPDF(input) {
                 carregarProdutos();
                 renderErrorList(itensNaoEncontrados); // Chama a função que desenha na lateral
 
+                // --- BLOCO DE PERSISTÊNCIA NO FIREBASE ---
+                if (itensNaoEncontrados.length > 0) {
+                    console.log(`⚠️ Processando ${itensNaoEncontrados.length} SKUs para o Firebase...`);
+
+                    for (const item of itensNaoEncontrados) {
+                        const skuLimpo = item.sku.trim().toUpperCase();
+                        const skuKey = skuLimpo.replace(/[.#$[\]]/g, '_');
+
+                        try {
+                            // Usamos await para garantir que ele grave antes de seguir
+                            await firebase.database().ref('skus_nao_encontrados/' + skuKey).set({
+                                sku: skuLimpo,
+                                quantidade: item.qtd || 1,
+                                dataDeteccao: new Date().toLocaleString('pt-BR'),
+                                arquivo: item.arquivo,
+                                status: 'pendente'
+                            });
+                            console.log(`✅ SKU ${skuLimpo} salvo no Firebase.`);
+                        } catch (fErr) {
+                            console.error("Erro ao gravar SKU no Firebase:", fErr);
+                        }
+                    }
+                }
+                // ------------------------------------------
+
                 if (totalItensAbatidos > 0) {
                     showToast(`Sucesso: ${totalItensAbatidos} itens processados.`, 'success');
+                    gerarResumoFinalLog(totalItensAbatidos);
+
+                    if (typeof db !== 'undefined') {
+                        db.ref('estoque_v20/last_update').set(Date.now());
+                    }
                 }
 
             } catch (err) {
@@ -639,21 +791,52 @@ async function identificarEBaixarEstoque(skuRaw, qtd, nomeArquivo, dataManual) {
             localizacao.includes(skuBusca) ||
             skuBusca.includes(idBase);
     });
-
     if (produto) {
         const novaQtd = Number(produto.estoque_atual) - qtd;
 
-        // 1. Atualiza seu Banco de Dados principal
+        // 1. Atualiza seu Banco de Dados principal (Estoque)
         await atualizarEstoqueBackend(produto.item_id, novaQtd);
+
+        // 🟢 ADICIONE ESTA LINHA AQUI: Registra na tabela de Vendas para o Analytics
+        // Usamos o 'produto.item_id' (o ID oficial do banco) para evitar o erro do traço
+        await registrarVendaNoMysql(produto.item_id, qtd, dataManual);
 
         // 2. Atualiza o Firebase (Analytics/Top 10)
         await registrarVendaNoFirebase(produto.nome_produto, qtd, dataManual);
 
         produto.estoque_atual = novaQtd;
-        return true; // ACHOU! (Não vai para a lista de erros)
+        return true;
     } else {
         console.warn(`SKU REALMENTE NÃO ENCONTRADO: ${skuRaw}`);
         return false; // NÃO ACHOU! (Vai para a lista de erros)
+    }
+}
+
+
+async function registrarVendaNoMysql(sku, quantidade, dataVenda) {
+    try {
+        // Faz a chamada para o seu servidor Node.js
+        const response = await fetch('/api/vendas', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                item_id: sku,           // Ex: "D-3142"
+                quantidade: quantidade, // Ex: 7
+                data_venda: dataVenda   // Data do seletor
+            })
+        });
+
+        const resultado = await response.json();
+
+        if (response.ok) {
+            console.log(`✅ Analytics: Venda de ${sku} registrada no MySQL.`);
+        } else {
+            console.error(`❌ Erro Analytics:`, resultado.error);
+        }
+    } catch (err) {
+        console.error("❌ Erro de conexão ao registrar no MySQL:", err);
     }
 }
 
@@ -737,7 +920,14 @@ function ordenarProdutos(criterio) {
     } else if (criterio === 'mais_vendidos') {
         listaProdutos.sort((a, b) => (b.vendas_qtd || 0) - (a.vendas_qtd || 0));
     } else if (criterio === 'recentes') {
-        listaProdutos.sort((a, b) => b.id - a.id);
+        listaProdutos.sort((a, b) => {
+            // Converte para string e remove espaços, depois compara
+            let valA = String(a.item_id || "").trim();
+            let valB = String(b.item_id || "").trim();
+
+            // Usa a lógica natural (reconhece números dentro da string)
+            return valB.localeCompare(valA, undefined, { numeric: true, sensitivity: 'base' });
+        });
     }
 
     render();
@@ -791,4 +981,195 @@ window.deleteProduct = async function (id) {
         alert('Erro de conexão ao tentar excluir.');
     }
 };
+
+
+
+function iniciarMonitoramentoErrosPersistentes() {
+    // ADICIONE ESTA LINHA AQUI: Ela garante que o 'db' exista quando a função rodar
+    const db = firebase.database();
+
+    const errorListUl = document.getElementById('errorList');
+    if (!errorListUl) return;
+
+    db.ref('skus_nao_encontrados').on('value', (snapshot) => {
+        errorListUl.innerHTML = '';
+        const dados = snapshot.val();
+
+        if (!dados) {
+            errorListUl.innerHTML = '<li style="color:#666; font-style:italic;">Nenhum SKU pendente.</li>';
+            return;
+        }
+
+        Object.keys(dados).forEach(id => {
+            const item = dados[id];
+            const li = document.createElement('li');
+            li.style = "display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #eee; align-items: center; background: #fff5f5; margin-bottom: 4px; border-radius: 4px;";
+
+            li.innerHTML = `
+                <div>
+                    <strong style="color: #c00;">⚠️ ${item.sku}</strong>
+                    <br><small style="font-size: 0.75em; color: #888;">${item.data_detectada || 'Pendente'}</small>
+                </div>
+                <button onclick="removerErroFirebase('${id}')" style="border: none; background: #ff4d4d; color: white; border-radius: 3px; cursor: pointer; padding: 2px 8px;">✕</button>
+            `;
+            errorListUl.appendChild(li);
+        });
+    });
+}
+
+
+/*document.addEventListener('DOMContentLoaded', async function () {
+    console.log('🚀 Iniciando sistema...');
+
+    try {
+        // Aguardar Firebase ficar pronto
+        await verificarFirebaseReady();
+        console.log('✅ Firebase inicializado');
+
+        // Iniciar monitoramento de SKUs não encontrados
+        if (typeof monitorarErrosFirebase === 'function') {
+            monitorarErrosFirebase();
+            console.log('👀 Monitoramento de erros ativado');
+        }
+
+        // Outras inicializações...
+        if (typeof render === 'function') {
+            render();
+        }
+
+    } catch (error) {
+        console.error('❌ Erro na inicialização:', error);
+        showToast('Erro ao inicializar o sistema', 'error');
+    }
+});
+*/
+
+
+// ╔═══════════════════════════════════════════════════════════════════════════╗
+// ║  FUNÇÃO AUXILIAR: Monitorar SKUs não encontrados                          ║
+// ║  ADICIONE esta função ao seu app.js se ainda não tiver                    ║
+// ╚═══════════════════════════════════════════════════════════════════════════╝
+
+console.log('👀 Iniciando monitoramento de SKUs não encontrados...');
+
+// Verificar se Firebase está disponível
+if (typeof firebase === 'undefined' || !firebase.database) {
+    console.error('❌ Firebase não disponível para monitoramento');
+
+}
+
+const ref = firebase.database().ref('skus_nao_encontrados');
+
+ref.on('value', (snapshot) => {
+    const errorList = document.getElementById('errorList');
+    const btnLimparTodos = document.getElementById('btnLimparTodos');
+    const countSpan = document.getElementById('countNaoEncontrados');
+
+    if (!errorList) {
+        console.warn('⚠️ Elemento errorList não encontrado');
+        return;
+    }
+
+    const dados = snapshot.val();
+
+    if (!dados || Object.keys(dados).length === 0) {
+        // Nenhum SKU não encontrado
+        errorList.innerHTML = `
+                <li style="color: #10b981; font-style: italic; padding: 10px; text-align: center;">
+                    <span class="material-icons" style="font-size: 16px; vertical-align: middle;">check_circle</span>
+                    Todos os SKUs estão cadastrados!
+                </li>
+            `;
+        if (btnLimparTodos) btnLimparTodos.style.display = 'none';
+        if (countSpan) countSpan.textContent = '';
+        return;
+    }
+
+    // Limpar lista atual
+    errorList.innerHTML = '';
+
+    // Obter o template
+    const template = document.getElementById('templateNaoEncontrado');
+    if (!template) {
+        let count = 0;
+        Object.entries(dados).forEach(([key, skuData]) => {
+            if (!skuData.resolvido) {
+                count++;
+                const li = document.createElement('li');
+                li.style.cssText = 'background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;';
+
+                li.innerHTML = `
+                    <div>
+                        <strong style="color: #991b1b; font-size: 1.1em;">${skuData.sku}</strong><br>
+                        <span style="font-size: 0.85em; color: #666; font-weight: bold;">
+                            Qtd: ${skuData.quantidade}
+                        </span>
+                    </div>
+                    <div style="display: flex; gap: 5px;">
+                        <button onclick="navigator.clipboard.writeText('${skuData.sku}').then(() => showToast('Copiado!', 'success'))" style="background: #6366f1; color: white; border: none; border-radius: 4px; padding: 5px 10px; cursor: pointer; font-size: 0.75em; font-weight: bold;">
+                            Copiar
+                        </button>
+                        <button onclick="firebase.database().ref('skus_nao_encontrados/${key}').remove()" style="background: #ef4444; color: white; border: none; border-radius: 4px; padding: 5px 10px; cursor: pointer; font-size: 0.75em; font-weight: bold;">
+                            ✕
+                        </button>
+                    </div>
+                `;
+                errorList.appendChild(li);
+            }
+        });
+        if (countSpan) countSpan.textContent = `${count} ${count === 1 ? 'item' : 'itens'}`;
+        if (btnLimparTodos) btnLimparTodos.style.display = count > 0 ? 'block' : 'none';
+        return;
+    }
+
+    let count = 0;
+
+    // Ordenar por data de detecção (mais recente primeiro)
+    const skusArray = Object.entries(dados)
+        .filter(([key, value]) => !value.resolvido) // Apenas pendentes
+        .sort((a, b) => new Date(b[1].dataDeteccao) - new Date(a[1].dataDeteccao));
+
+    skusArray.forEach(([key, skuData]) => {
+        count++;
+
+        // Clonar o template
+        const clone = template.content.cloneNode(true);
+        const li = clone.querySelector('.sku-nao-encontrado');
+
+        // Adicionar data-key para referência
+        li.setAttribute('data-sku-key', key);
+        li.setAttribute('data-sku-codigo', skuData.sku);
+
+        // Preencher informações
+        const codigoEl = clone.querySelector('.sku-codigo');
+        const infoEl = clone.querySelector('.sku-info');
+
+        codigoEl.textContent = `🔍 ${skuData.sku}`;
+
+        const dataFormatada = new Date(skuData.dataDeteccao).toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+
+        infoEl.innerHTML = `
+                Detectado em: ${dataFormatada}<br>
+                Quantidade: <strong>${skuData.quantidade}</strong> | 
+                Data Lançamento: <strong>${skuData.dataLancamento || 'N/A'}</strong>
+            `;
+
+        errorList.appendChild(clone);
+    });
+
+    // Atualizar contador e botão
+    if (countSpan) countSpan.textContent = `${count} ${count === 1 ? 'item' : 'itens'}`;
+    if (btnLimparTodos) btnLimparTodos.style.display = count > 0 ? 'block' : 'none';
+
+    console.log(`✅ Lista atualizada: ${count} SKUs não encontrados`);
+}, (error) => {
+    console.error('❌ Erro no monitoramento Firebase:', error);
+});
+
 
