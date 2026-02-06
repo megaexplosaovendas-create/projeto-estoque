@@ -80,20 +80,111 @@
      border-radius: 10px;
  }
 
+ 
+
  .kpi-card {
+    font-size: 22px;
      background: white;
-     padding: 20px;
+     padding: 25px 20px;
+     /* Aumentei levemente o padding superior/inferior */
      border-radius: 12px;
      border: 1px solid #ccfbf1;
      text-align: center;
+     display: flex;
+     /* Adicionado para controlar a coluna interna */
+     flex-direction: column;
+     justify-content: center;
      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.02);
  }
 
+/* Estilo base do item */
+.item-canal {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    background: #f8fafc;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 1px solid #e2e8f0;
+    transition: all 0.3s ease;
+    position: relative; /* Necessário para posicionar o check se quiser */
+}
+
+/* Container do Check (escondido por padrão) */
+.check-indicador {
+    display: none;
+    font-size: 0.9em;
+}
+
+/* Estágios ATIVOS por plataforma */
+.item-canal.ativo-shopee {
+    background-color: #fff2e6 !important; /* Laranja bem claro */
+    border-color: #ee4d2d !important;
+    color: #ee4d2d;
+    font-weight: bold;
+}
+
+.item-canal.ativo-ml {
+    background-color: #fff9e6 !important; /* Amarelo bem claro */
+    border-color: #ffdb15 !important;
+    color: #665500;
+    font-weight: bold;
+}
+
+.item-canal.ativo-tiktok {
+    background-color: #f1f1f1 !important; /* Cinza claro */
+    border-color: #000000 !important;
+    color: #000;
+    font-weight: bold;
+}
+
+.item-canal.ativo-geral {
+    background-color: #e0f2fe !important;
+    border-color: #3b82f6 !important;
+    color: #1e3a8a;
+    font-weight: bold;
+}
+
+/* Mostrar o check apenas quando estiver ativo */
+.item-canal[class*="ativo-"] .check-indicador {
+    display: inline-block;
+}
+
+
  .kpi-card h4 {
-     margin: 0;
-     font-size: 0.9em;
+     margin: 0 0 15px 0;
+     /* Adicionado 15px de margem na parte de baixo */
+     font-size: 0.8em;
+     /* Diminuí um pouco para destacar mais os botões */
      color: #64748b;
      text-transform: uppercase;
+     letter-spacing: 0.5px;
+ }
+
+ /* Ajuste no container dos itens para eles não subirem demais */
+ #resCanais {
+     display: flex;
+     flex-direction: column;
+     gap: 8px;
+     width: 100%;
+ }
+
+ .item-canal {
+     display: flex;
+     justify-content: center;
+     align-items: center;
+     gap: 10px;
+     padding: 10px 12px;
+     /* Aumentei o padding para o botão ficar mais gordinho */
+     background: #f8fafc;
+     border-radius: 8px;
+     /* Arredondamento mais suave */
+     cursor: pointer;
+     border: 1px solid #e2e8f0;
+     transition: all 0.2s;
+     font-size: 0.9em;
  }
 
  .kpi-value {
@@ -265,6 +356,7 @@
      /* Muda de cor ao passar o mouse */
      cursor: pointer;
  }
+
 
  @keyframes fadeIn {
      from {

@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="js/analytics.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+    <script src="js/analytics.js" defer></script>
 </head>
 
 <body>
@@ -91,16 +93,20 @@
         </div>
 
         <section id="performance" class="analytics-section">
+
             <div class="chart-card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                    <h3>🏆 Top 10 Mais Vendidos</h3>
-                    <select id="periodoTop10" onchange="carregarTop10()" style="padding: 4px; border-radius: 4px;">
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding: 0 5px;">
+                    <h3 style="font-size: 1.1em; color: #1e293b;">🏆 Top 10 Mais Vendidos</h3>
+                    <select id="periodoTop10" onchange="renderizarTop10()"
+                        style="padding: 6px 10px; border-radius: 6px; border: 1px solid #e2e8f0; background: #f8fafc; font-size: 0.85em; cursor: pointer; outline: none;">
                         <option value="hoje">Hoje</option>
-                        <option value="semana">Semana</option>
-                        <option value="mes">Mês (30 dias)</option>
+                        <option value="semana">Últimos 7 dias</option>
+                        <option value="mes" selected>Últimos 30 dias</option>
                     </select>
                 </div>
-                <ul id="topProductsList" style="list-style:none; padding:0;"></ul>
+                <ul id="topProductsList" style="list-style:none; padding:0; margin:0;">
+                </ul>
             </div>
 
             <div class="chart-card" style="margin-top: 20px;">
@@ -115,25 +121,42 @@
                     <button onclick="analisarProduto()"
                         style="padding:8px 15px; background:var(--primary); color:white; border:none; border-radius:6px; cursor:pointer;">Analisar</button>
                 </div>
+            </div>
 
-                <div id="skuResultGrid" class="kpi-grid" style="display:none; margin-top:15px;">
-                    <div class="kpi-card">
-                        <h4>Hoje</h4>
-                        <div class="kpi-value" id="skuVendaHoje">0</div>
+            <div id="valorGrid" class="kpi-grid"
+                style="display:none; margin-top: 20px; grid-template-columns: repeat(3, 1fr); gap: 15px;">
+
+                <div class="kpi-card" style="border-left: 5px solid #ef4444; position: relative;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <h4>Custo Unitário</h4>
+                        <button onclick="abrirModalCustos()"
+                            style="border:none; background:none; cursor:pointer; font-size: 1rem; color:#3b82f6;"
+                            title="Editar Custo">✏️</button>
                     </div>
-                    <div class="kpi-card">
-                        <h4>Semana</h4>
-                        <div class="kpi-value" id="skuVendaSemana">0</div>
-                    </div>
-                    <div class="kpi-card">
-                        <h4>Mês</h4>
-                        <div class="kpi-value" id="skuVendaMes">0</div>
-                    </div>
-                    <div class="kpi-card">
-                        <h4>Pico</h4>
-                        <div class="kpi-value" id="skuPicoHora" style="font-size:1.2em;">--:--</div>
-                    </div>
+                    <div id="skuCustoCompra" class="kpi-value" style="color: #c0392b;">R$ 0,00</div>
+                    <small id="avisoSimulacao" style="display:none; color:#f59e0b; font-weight:bold;">(Simulado)</small>
+                    <small style="color: #666;" id="textoBaseCusto">Base Fornecedor</small>
                 </div>
+
+                <div class="kpi-card" style="border-left: 5px solid #2ecc71; position: relative;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <h4>Preço Médio de Venda</h4>
+                        <button onclick="abrirModalPreco()"
+                            style="border:none; background:none; cursor:pointer; font-size: 1rem; color:#2ecc71;"
+                            title="Simular Novo Preço">✏️</button>
+                    </div>
+                    <div id="skuPrecoMedio" class="kpi-value">R$ 0,00</div>
+                    <small id="avisoPrecoSimulado"
+                        style="display:none; color:#f59e0b; font-weight:bold;">(Simulado)</small>
+                    <small id="variacaoPreco" style="color: #666;">-- média do período</small>
+                </div>
+
+                <div class="kpi-card" style="border-left: 5px solid #9b59b6;">
+                    <h4>Faturamento Estimado</h4>
+                    <div id="skuFaturamento" class="kpi-value">R$ 0,00</div>
+                    <small>Total bruto (Vendas x Preço)</small>
+                </div>
+
             </div>
 
             <div class="chart-card" id="detalhesAvancadosSKU" style="display:none; margin-top: 20px;">
@@ -151,29 +174,7 @@
                         <h4>Ranking Curva ABC</h4>
                         <div id="resRanking" class="kpi-value" style="color: var(--primary);">--</div>
                     </div>
-                    <div class="kpi-card">
-                        <h4>Vendas p/ Canal</h4>
-                        <div id="resCanais" style="font-size:0.9em; text-align: left; padding-top: 5px;">
-                            🟠 Shopee: <span id="vShopee" style="font-weight:bold;">0</span><br>
-                            🟡 M. Livre: <span id="vML" style="font-weight:bold;">0</span><br>
-                            ⚫ TikTok: <span id="vTikTok" style="font-weight:bold;">0</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
 
-            <div id="previsaoGrid" class="kpi-grid" style="display:none; margin-top: 20px;">
-                <div class="kpi-card" style="border-top: 4px solid #ff9800;">
-                    <h4>🔮 Previsão Esgotamento</h4>
-                    <div id="skuPrevisao" class="kpi-value">-- dias</div>
-                </div>
-                <div class="kpi-card" style="border-top: 4px solid #4caf50;">
-                    <h4>🔄 Giro de Estoque</h4>
-                    <div id="skuGiro" class="kpi-value">--</div>
-                </div>
-                <div class="kpi-card" style="border-top: 4px solid #2196f3;">
-                    <h4>💰 Preço Médio (30d)</h4>
-                    <div id="skuPrecoMedio" class="kpi-value">R$ 0,00</div>
                 </div>
             </div>
 
@@ -197,45 +198,45 @@
                 </div>
             </div>
 
-            <div id="cardGraficoPicos" style="display: none; margin-top: 20px;">
-                <div class="chart-card"
-                    style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-
-                    <div
-                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                        <h3 style="color: #333; font-family: sans-serif; margin: 0;">📈 Histórico de Vendas (30 dias)
-                        </h3>
-                        <span id="txtMelhorDia"
-                            style="font-size: 0.8em; background: #e3f2fd; color: #1976d2; padding: 4px 8px; border-radius: 12px;">
+            <div id="cardGraficoPicos" class="chart-wrapper">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <h3>📈 Histórico de Vendas (30 dias)</h3>
+                        <span id="txtMelhorDia" class="badge-melhor-dia">
                             Melhor dia: --
                         </span>
                     </div>
 
-                    <div style="height: 300px; position: relative;">
+                    <div class="chart-container">
                         <canvas id="graficoVendas"></canvas>
                     </div>
 
-                    <div
-                        style="display: flex; justify-content: space-between; font-size: 0.7em; color: #999; margin-top: 10px;">
+                    <div class="chart-footer">
                         <span>30 dias atrás</span>
                         <span>Hoje</span>
                     </div>
                 </div>
             </div>
 
-
-            <div id="valorGrid" class="kpi-grid" style="display:none; margin-top: 20px;">
-                <div class="kpi-card" style="border-left: 5px solid #2ecc71;">
-                    <h4>Preço Médio de Venda</h4>
-                    <div id="skuPrecoMedio" class="kpi-value">R$ 0,00</div>
-                    <small id="variacaoPreco" style="color: #666;">-- em relação ao mês anterior</small>
+            <div id="skuResultGrid" class="kpi-grid" style="display:none; margin-top:15px;">
+                <div class="kpi-card">
+                    <h4>Hoje</h4>
+                    <div class="kpi-value" id="skuVendaHoje">0</div>
                 </div>
-                <div class="kpi-card" style="border-left: 5px solid #9b59b6;">
-                    <h4>Faturamento Estimado (SKU)</h4>
-                    <div id="skuFaturamento" class="kpi-value">R$ 0,00</div>
-                    <small>Total bruto deste produto</small>
+                <div class="kpi-card">
+                    <h4>Semana</h4>
+                    <div class="kpi-value" id="skuVendaSemana">0</div>
+                </div>
+                <div class="kpi-card">
+                    <h4>Mês</h4>
+                    <div class="kpi-value" id="skuVendaMes">0</div>
+                </div>
+                <div class="kpi-card">
+                    <h4>Pico</h4>
+                    <div class="kpi-value" id="skuPicoHora" style="font-size:1.2em;">--:--</div>
                 </div>
             </div>
+
         </section>
 
         <section id="logistica" class="analytics-section">
@@ -299,6 +300,46 @@
                             </thead>
                             <tbody id="logTbody"></tbody>
                         </table>
+                    </div>
+                </div>
+                <div id="modalCustosWrapper" class="modal-overlay" style="display: none;">
+                    <div class="modal-content">
+                        <h3 style="margin-top:0; color:#1e293b; margin-bottom: 5px;">💰 Composição de Custo</h3>
+                        <p style="font-size:0.8em; color:#64748b; margin-bottom:20px;">Edite os valores para simular o
+                            lucro real.</p>
+
+                        <div class="input-group">
+                            <label>Preço Fornecedor (R$)</label>
+                            <input type="number" id="inputFornecedor" step="0.01" oninput="calcularTotalModal()"
+                                placeholder="0.00">
+                        </div>
+
+                        <div class="input-group">
+                            <label>Embalagem / Insumos (R$)</label>
+                            <input type="number" id="inputEmbalagem" step="0.01" oninput="calcularTotalModal()"
+                                placeholder="0.00">
+                        </div>
+
+                        <div class="input-group">
+                            <label>Impostos / Frete Entrada (R$)</label>
+                            <input type="number" id="inputImposto" step="0.01" oninput="calcularTotalModal()"
+                                placeholder="0.00">
+                        </div>
+
+                        <div class="total-display"
+                            style="background:#f8fafc; padding:15px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; border:1px solid #e2e8f0;">
+                            <span style="font-weight:600; color:#475569;">Novo Custo Total:</span>
+                            <span id="previewCustoTotal" style="font-weight:bold; color:#ef4444; font-size:1.2em;">R$
+                                0,00</span>
+                        </div>
+
+                        <div class="modal-actions" style="display:flex; gap:10px;">
+                            <button onclick="fecharModalCustos()" class="btn-cancel"
+                                style="flex:1; padding:12px; border:1px solid #cbd5e1; background:white; border-radius:6px; cursor:pointer; color: #64748b;">Cancelar</button>
+                            <button onclick="salvarNovosCustos()" class="btn-save"
+                                style="flex:1; padding:12px; border:none; background:#3b82f6; color:white; border-radius:6px; cursor:pointer; font-weight:600;">Aplicar
+                                & Recalcular</button>
+                        </div>
                     </div>
                 </div>
 

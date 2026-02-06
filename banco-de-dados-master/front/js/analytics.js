@@ -48,78 +48,10 @@ async function carregarHistoricoVendas() {
     }
 }
 
-// --- 3. FUNÇÃO DE RENDERIZAÇÃO ---
-function renderizarTop10() {
-    const listaUl = document.getElementById('topProductsList');
-    const seletor = document.getElementById('periodoTop10');
-    if (!listaUl || !seletor) return;
-
-    // 1. LIMPA A LISTA ANTES DE TUDO (Para o 127 não ficar grudado com o 128)
-    listaUl.innerHTML = '';
-
-    const periodo = seletor.value;
-    const dados = window.vendasHistorico || [];
-    const somaVendas = {};
-
-    const agora = new Date();
-    const hojeISO = agora.toLocaleDateString('sv-SE');
-
-    // 2. PROCESSA OS DADOS (Sua lógica que já está boa)
-    dados.forEach((venda) => {
-        const id = venda.item_id || venda.nome_produto || "Desconhecido";
-        const qtd = Number(venda.quantidade || 0);
-
-        if (!venda.data_venda) return;
-        const dataVendaStr = String(venda.data_venda).split('T')[0].trim();
-
-        let incluir = false;
-        if (periodo === 'hoje') {
-            incluir = (dataVendaStr === hojeISO);
-        } else {
-            const dias = (periodo === 'semana') ? 7 : 30;
-            const limite = new Date();
-            limite.setDate(agora.getDate() - dias);
-            const dtVenda = new Date(dataVendaStr + "T12:00:00");
-            incluir = (dtVenda >= limite);
-        }
-
-        if (incluir && id) {
-            somaVendas[id] = (somaVendas[id] || 0) + qtd;
-        }
-    });
-
-    // 3. TRANSFORMA EM RANKING E ORDENA
-    const ranking = Object.entries(somaVendas)
-        .map(([id, total]) => ({ id, total }))
-        .sort((a, b) => b.total - a.total)
-        .slice(0, 10);
-
-    // 4. DESENHA NA TELA (Versão unificada e sem duplicidade)
-    if (ranking.length === 0) {
-        listaUl.innerHTML = `<li style="padding:15px; color:gray; text-align:center;">Sem vendas para o período: ${periodo}.</li>`;
-        return;
-    }
-
-    ranking.forEach((item, index) => {
-        // Define a medalha ou a posição
-        let medalha = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `<b>${index + 1}º</b>`;
-
-        const li = document.createElement('li');
-
-        // Estilização organizada
-        li.style = "display: flex; justify-content: space-between; padding: 12px; border-bottom: 1px solid #eee; align-items: center;";
-
-        // Conteúdo formatado
-        li.innerHTML = `
-            <span>${medalha} <span style="margin-left: 8px;">${item.id}</span></span> 
-            <b style="color: #007bff;">${item.total} un</b>
-        `;
-
-        listaUl.appendChild(li);
-    });
-
-    console.log(`✅ Ranking atualizado: ${ranking.length} itens exibidos.`);
-}
+// Assim que a página de análise carregar, ele tenta desenhar o Top 10
+window.addEventListener('load', () => {
+    setTimeout(renderizarTop10, 300); // Um pequeno delay para garantir que os dados do Firebase/Local chegaram
+});
 
 
 
@@ -391,6 +323,10 @@ function desenharGrafico(historico30Dias) {
 
 
 // --- FUNÇÃO 1: BUSCA OS DADOS ---
+
+// ======================================================
+// 1. FUNÇÃO MESTRA: ANALISAR PRODUTO (Híbrida)
+// ======================================================
 async function analisarProduto() {
     const sku = document.getElementById('skuSearchInput').value.trim();
     if (!sku) return alert("Digite um SKU!");
@@ -398,56 +334,182 @@ async function analisarProduto() {
     try {
         console.log("📡 Buscando dados para:", sku);
         const response = await fetch(`/api/analytics/sku/${encodeURIComponent(sku)}`);
+
+        if (!response.ok) throw new Error(`Erro do Servidor: ${response.status}`);
+
         const data = await response.json();
+        if (data.error) alert("Aviso: " + data.error);
 
-        // Ligar a visibilidade dos cards
-        document.getElementById('skuResultGrid').style.display = 'grid';
-        document.getElementById('detalhesAvancadosSKU').style.display = 'block';
-        document.getElementById('financeiroGrid').style.display = 'grid';
-        document.getElementById('estrategaGrid').style.display = 'grid';
-        document.getElementById('cardGraficoPicos').style.display = 'block';
+        // SALVA DADOS PARA O SIMULADOR
+        window.dadosProdutoOriginal = data;
 
-        // Preencher textos básicos
-        document.getElementById('skuVendaHoje').innerText = data.vendasHoje || 0;
-        document.getElementById('skuVendaMes').innerText = data.vendasMes || 0;
-        document.getElementById('resFornecedor').innerText = data.fornecedor || "Não informado";
+        // --- 1. LIGAR A VISIBILIDADE ---
+        safeDisplay('skuResultGrid', 'grid');
+        safeDisplay('detalhesAvancadosSKU', 'block');
+        safeDisplay('financeiroGrid', 'grid');
+        safeDisplay('estrategaGrid', 'grid');
+        safeDisplay('valorGrid', 'grid'); // <--- NOVO GRID LIGADO AQUI
+        safeDisplay('cardGraficoPicos', 'block');
 
-        // Cálculos Financeiros
-        const vMes = data.vendasMes || 0;
+        // --- 2. PREENCHER DADOS BÁSICOS ---
+        setTexIfExist('skuVendaHoje', data.vendasHoje || 0);
+        setTexIfExist('skuVendaSemana', data.vendasSemana || 0);
+        setTexIfExist('skuVendaMes', data.vendasMes || 0);
+        setTexIfExist('resFornecedor', data.fornecedor || "Não informado");
+        setTexIfExist('resDataChegada', data.dataChegada || "--/--/--");
+        setTexIfExist('resRanking', data.ranking || "-");
+
+        // --- 3. CÁLCULOS FINANCEIROS ---
+        const vMes = parseFloat(data.vendasMes) || 0;
         const precoVenda = parseFloat(data.precoMedio) || 0;
         const precoCusto = parseFloat(data.precoCusto) || 0;
         const ads = parseFloat(data.investimentoAds) || 0;
-        const faturamento = vMes * precoVenda;
-        const taxas = faturamento * 0.18;
-        const lucroReal = faturamento - (vMes * precoCusto) - ads - taxas;
+        const views = parseInt(data.visualizacoes) || 0;
+
+        const faturamento = data.faturamentoTotal || (vMes * precoVenda);
+        const custoTotalProdutos = vMes * precoCusto;
+        const taxaMarketplace = faturamento * 0.18;
+        const lucroReal = faturamento - custoTotalProdutos - ads - taxaMarketplace;
+
         const roas = ads > 0 ? (faturamento / ads).toFixed(2) : "0.00";
-        const roi = ((vMes * precoCusto) + ads) > 0 ? ((lucroReal / ((vMes * precoCusto) + ads)) * 100).toFixed(1) : 0;
+        const investimentoTotal = custoTotalProdutos + ads;
+        const roi = investimentoTotal > 0 ? ((lucroReal / investimentoTotal) * 100).toFixed(1) : 0;
+        const conversao = views > 0 ? ((vMes / views) * 100).toFixed(2) : 0;
+        const custoAdsUnitario = ads / (vMes || 1);
+        const pontoEquilibrio = (precoCusto + custoAdsUnitario) / (1 - 0.18);
 
-        // Aplicar na tela
-        document.getElementById('skuLucroReal').innerText = lucroReal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-        document.getElementById('skuInvestimentoAds').innerText = ads.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-        document.getElementById('skuROAS').innerText = roas;
-        document.getElementById('skuROI').innerText = roi + "%";
-        document.getElementById('skuCustoCompra').innerText = precoCusto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        // --- 4. APLICAR VALORES NA TELA ---
+        setTexIfExist('skuLucroReal', lucroReal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+        setTexIfExist('skuInvestimentoAds', ads.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+        setTexIfExist('skuROAS', roas);
+        setTexIfExist('skuROI', roi + "%");
+        setTexIfExist('skuConversao', conversao + "%");
+        setTexIfExist('skuPontoEquilibrio', pontoEquilibrio.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 
-        // CHAMA O DESENHO DO GRÁFICO
+        // --- PREENCHE O NOVO GRID (VALOR E FATURAMENTO) ---
+        setTexIfExist('skuPrecoMedio', precoVenda.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+        setTexIfExist('skuFaturamento', faturamento.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+
+        // O card de custo precisa ser tratado com carinho por causa do botão de editar
+        const elCusto = document.getElementById('skuCustoCompra');
+        if (elCusto) elCusto.innerText = precoCusto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+
+        // --- 5. CANAIS ---
+        if (data.canais) {
+            setTexIfExist('vShopee', data.canais.shopee);
+            setTexIfExist('vML', data.canais.ml);
+            setTexIfExist('vTikTok', data.canais.tiktok);
+        }
+
+        // --- 6. GRÁFICO ---
         if (data.historico30Dias) {
             renderizarGraficoChartJS(data.historico30Dias);
+            const maxVendas = Math.max(...data.historico30Dias);
+            setTexIfExist('txtMelhorDia', `Pico: ${maxVendas} vendas`);
         }
 
     } catch (error) {
-        console.error("❌ Erro ao analisar produto:", error);
+        console.error("❌ Erro:", error);
+        alert("Erro ao processar dados. Verifique o console.");
     }
 }
 
-// --- FUNÇÃO 2: DESENHA O GRÁFICO (O que estava faltando!) ---
-function renderizarGraficoChartJS(historico30Dias) {
+// ======================================================
+// 2. FUNÇÃO DO GRÁFICO (Chart.js)
+// ======================================================
+function renderizarGraficoChartJS(historico) {
     const canvas = document.getElementById('graficoVendas');
-    if (!canvas) return console.error("Canvas não encontrado!");
-    
+
+    // Verificações de segurança
+    if (!canvas) return console.warn("Canvas 'graficoVendas' não encontrado.");
+    if (typeof Chart === 'undefined') return console.error("Biblioteca Chart.js não carregada.");
+
     const ctx = canvas.getContext('2d');
 
-    // Cria as datas de hoje para trás
+    // Destrói gráfico antigo para não sobrepor
+    if (window.meuGrafico) window.meuGrafico.destroy();
+
+    // Gera datas dinâmicas (Hoje - 29 dias)
+    const labels = [];
+    for (let i = 29; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        labels.push(d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }));
+    }
+
+    // Cria o gráfico
+    window.meuGrafico = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Vendas',
+                data: historico,
+                backgroundColor: '#3498db',
+                borderRadius: 4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, ticks: { stepSize: 1 } },
+                x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+            }
+        }
+    });
+}
+
+// ======================================================
+// 3. FUNÇÕES AUXILIARES (Segurança)
+// ======================================================
+
+// Evita erro se o ID do texto não existir
+function setTexIfExist(id, valor) {
+    const el = document.getElementById(id);
+    if (el) {
+        el.innerText = valor;
+    } else {
+        // Opcional: console.log(`Aviso: ID '${id}' não encontrado para preencher.`);
+    }
+}
+
+// Evita erro se o ID da div não existir
+function safeDisplay(id, tipo) {
+    const el = document.getElementById(id);
+    if (el) {
+        el.style.display = tipo;
+    }
+}
+
+
+// --- FUNÇÃO 2: DESENHA O GRÁFICO (O que estava faltando!) ---
+function renderizarGraficoChartJS(historico30Dias) {
+    console.log("📊 Tentando iniciar o gráfico...");
+    console.log("📦 Dados recebidos do servidor:", historico30Dias);
+
+    const canvas = document.getElementById('graficoVendas');
+
+    if (!canvas) {
+        console.error("❌ ERRO: Não encontrei nenhum elemento com o ID 'graficoVendas' no HTML!");
+        return;
+    }
+
+    if (typeof Chart === 'undefined') {
+        console.error("❌ ERRO: A biblioteca Chart.js não foi carregada! Verifique o script no HTML.");
+        return;
+    }
+
+    const ctx = canvas.getContext('2d');
+
+    // Limpa o lixo anterior
+    if (window.meuGraficoAnalytics) {
+        console.log("🧹 Destruindo gráfico antigo...");
+        window.meuGraficoAnalytics.destroy();
+    }
+
     const labelsDatas = [];
     for (let i = 29; i >= 0; i--) {
         const d = new Date();
@@ -455,34 +517,26 @@ function renderizarGraficoChartJS(historico30Dias) {
         labelsDatas.push(d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }));
     }
 
-    // Destrói gráfico antigo se existir
-    if (window.meuGraficoAnalytics) {
-        window.meuGraficoAnalytics.destroy();
-    }
-
-    // Cria o novo gráfico
-    window.meuGraficoAnalytics = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: labelsDatas,
-            datasets: [{
-                label: 'Unidades',
-                data: historico30Dias,
-                backgroundColor: 'rgba(52, 152, 219, 0.8)',
-                borderRadius: 4
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-                y: { beginAtZero: true, ticks: { stepSize: 1 } }
+    try {
+        window.meuGraficoAnalytics = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labelsDatas,
+                datasets: [{
+                    label: 'Vendas',
+                    data: historico30Dias,
+                    backgroundColor: '#3498db'
+                }]
             },
-            plugins: {
-                legend: { display: false }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false
             }
-        }
-    });
+        });
+        console.log("✅ SUCESSO: O gráfico deve estar visível agora!");
+    } catch (err) {
+        console.error("❌ ERRO CRÍTICO ao criar o Chart.js:", err);
+    }
 }
 
 
@@ -551,131 +605,6 @@ function calcularInatividade() {
     `).join('');
 }
 
-// 2. Função de Análise Profunda por SKU (Versão "Gestor Seller")
-async function analisarProduto() {
-    const sku = document.getElementById('skuSearchInput').value.trim();
-    if (!sku) return alert("Digite um SKU!");
-
-    try {
-        console.log("📡 Buscando dados para:", sku);
-        const response = await fetch(`/api/analytics/sku/${encodeURIComponent(sku)}`);
-
-        // Se o servidor der erro 500, o código captura aqui antes de quebrar
-        if (!response.ok) {
-            throw new Error(`Erro do Servidor: ${response.status}`);
-        }
-
-        const data = await response.json();
-
-        if (data.error) {
-            alert("Aviso: " + data.error);
-        }
-
-        // --- 1. LIGAR A VISIBILIDADE (Todos os grids, inclusive os novos) ---
-        document.getElementById('skuResultGrid').style.display = 'grid';
-        document.getElementById('detalhesAvancadosSKU').style.display = 'block';
-
-        // 🆕 LIGA OS BLOCOS FINANCEIROS
-        const financeiroGrid = document.getElementById('financeiroGrid');
-        if (financeiroGrid) financeiroGrid.style.display = 'grid';
-
-        const estrategaGrid = document.getElementById('estrategaGrid');
-        if (estrategaGrid) estrategaGrid.style.display = 'grid';
-
-        document.getElementById('cardGraficoPicos').style.display = 'block';
-        // document.getElementById('valorGrid').style.display = 'grid'; // Se ainda usar esse antigo
-
-        // --- 2. PREENCHER DADOS BÁSICOS ---
-        document.getElementById('skuVendaHoje').innerText = data.vendasHoje || 0;
-        document.getElementById('skuVendaSemana').innerText = data.vendasSemana || 0;
-        document.getElementById('skuVendaMes').innerText = data.vendasMes || 0;
-        document.getElementById('skuPicoHora').innerText = data.picoHora || "--:--";
-
-        // --- 3. BACKGROUND & LOGÍSTICA ---
-        document.getElementById('resFornecedor').innerText = data.fornecedor || "Não informado";
-        document.getElementById('resDataChegada').innerText = data.dataChegada || "--/--/--";
-        document.getElementById('resRanking').innerText = data.ranking || "-";
-
-        // --- 4. CÁLCULOS FINANCEIROS (A Mágica do Gestor Seller) ---
-        const vMes = parseFloat(data.vendasMes) || 0;
-        const precoVenda = parseFloat(data.precoMedio) || 0;
-        const precoCusto = parseFloat(data.precoCusto) || 0;
-        const ads = parseFloat(data.investimentoAds) || 0;
-        const views = parseInt(data.visualizacoes) || 0;
-
-        // Faturamento Bruto
-        const faturamento = data.faturamentoTotal || (vMes * precoVenda);
-
-        // Lucro Líquido: Faturamento - (Custo * Qtd) - Ads - (Taxa ~18%)
-        const custoTotalProdutos = vMes * precoCusto;
-        const taxaMarketplace = faturamento * 0.18;
-        const lucroReal = faturamento - custoTotalProdutos - ads - taxaMarketplace;
-
-        // ROAS (Retorno sobre ADS)
-        const roas = ads > 0 ? (faturamento / ads).toFixed(2) : "0.00";
-
-        // ROI (Retorno sobre Investimento Total: Custo + Ads)
-        const investimentoTotal = custoTotalProdutos + ads;
-        const roi = investimentoTotal > 0 ? ((lucroReal / investimentoTotal) * 100).toFixed(1) : 0;
-
-        // Taxa de Conversão
-        const conversao = views > 0 ? ((vMes / views) * 100).toFixed(2) : 0;
-
-        // Ponto de Equilíbrio (Quanto vender para pagar Custo + Ads)
-        // Fórmula simplificada: (Custo Unit + Ads Unit) / (1 - %Taxa)
-        const custoAdsUnitario = ads / (vMes || 1);
-        const pontoEquilibrio = (precoCusto + custoAdsUnitario) / (1 - 0.18);
-
-        // --- 5. APLICAR NA TELA (Preenchendo os IDs novos) ---
-
-        // IDs Financeiros
-        setTexIfExist('skuLucroReal', lucroReal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-        setTexIfExist('skuInvestimentoAds', ads.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-        setTexIfExist('skuROAS', roas);
-        setTexIfExist('skuROI', roi + "%");
-
-        // IDs Estratégicos
-        setTexIfExist('skuConversao', conversao + "%");
-        setTexIfExist('skuPontoEquilibrio', pontoEquilibrio.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-        setTexIfExist('skuCustoCompra', precoCusto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-
-        // IDs Antigos (Canais)
-        if (data.canais) {
-            setTexIfExist('vShopee', data.canais.shopee);
-            setTexIfExist('vML', data.canais.ml);
-            setTexIfExist('vTikTok', data.canais.tiktok);
-        }
-
-        // --- 6. GRÁFICO (Seu código original melhorado) ---
-        const historico = data.historico30Dias || [];
-        const container = document.getElementById('containerBarras');
-        if (container) {
-            container.innerHTML = '';
-            const maxVal = Math.max(...historico, 1);
-            historico.forEach((qtd, i) => {
-                const altura = (qtd / maxVal) * 100;
-                const barra = document.createElement('div');
-                barra.style.flex = "1";
-                barra.style.height = altura > 0 ? `${altura}%` : "4px";
-                barra.style.backgroundColor = qtd > 0 ? "#3498db" : "#eee";
-                barra.style.borderRadius = "2px 2px 0 0";
-                barra.title = `Dia ${i + 1}: ${qtd} vendas`;
-                container.appendChild(barra);
-            });
-            document.getElementById('txtMelhorDia').innerText = `Pico: ${Math.max(...historico)} vendas`;
-        }
-
-    } catch (error) {
-        console.error("❌ Erro no Javascript:", error);
-        alert("Erro ao processar dados. Verifique o console (F12).");
-    }
-}
-
-// Função auxiliar para evitar erro se o ID não existir no HTML
-function setTexIfExist(id, valor) {
-    const el = document.getElementById(id);
-    if (el) el.innerText = valor;
-}
 
 
 function calcularCurvaABC() {
@@ -767,6 +696,151 @@ function refreshActiveSection() {
 
 
 // ... suas outras funções (renderizarTop10, etc)
+
+/**
+ * Renderiza o Ranking Top 10 de Produtos
+ * Sincronizado com o LocalStorage e com a Análise de SKU
+ */
+function renderizarTop10() {
+    const listaUl = document.getElementById('topProductsList');
+    const seletor = document.getElementById('periodoTop10');
+    if (!listaUl || !seletor) return;
+
+    // 1. LIMPEZA E PREPARAÇÃO
+    listaUl.innerHTML = '';
+    const periodo = seletor.value;
+
+    // Busca os dados do "depósito" do navegador (LocalStorage)
+    if (!window.vendasHistorico || window.vendasHistorico.length === 0) {
+        const salvos = localStorage.getItem('vendasHistorico');
+        window.vendasHistorico = salvos ? JSON.parse(salvos) : [];
+    }
+
+    const dados = window.vendasHistorico;
+
+    // Log de diagnóstico para o desenvolvedor
+    console.log(`📊 Dashboard: Processando ${dados.length} registros para o filtro [${periodo}]`);
+
+    if (dados.length === 0) {
+        listaUl.innerHTML = `<li style="padding:30px; text-align:center; color:#94a3b8; font-size:0.9em;">
+            Nenhum dado de venda encontrado.<br><small>Suba um PDF na página inicial.</small>
+        </li>`;
+        return;
+    }
+
+    const somaVendas = {};
+    const agora = new Date();
+    agora.setHours(23, 59, 59, 999);
+
+    // 2. PROCESSAMENTO E SOMA ACUMULATIVA
+    dados.forEach((venda) => {
+        // Normalização: Remove espaços e coloca em caixa alta para não duplicar IDs
+        const rawId = venda.item_id || venda.sku || venda.nome_produto || "DESCONHECIDO";
+        const id = String(rawId).trim().toUpperCase();
+        
+        // Garante que a quantidade seja um número real para somar (ex: 1+1=2, não "11")
+        const qtd = Number(venda.quantidade) || 0;
+
+        if (!id || !venda.data_venda) return;
+
+        // Tratamento de Data (Suporta DD/MM/YYYY e YYYY-MM-DD)
+        let dtVenda;
+        const dataStr = String(venda.data_venda).trim();
+        
+        if (dataStr.includes('/')) {
+            const [d, m, y] = dataStr.split(' ')[0].split('/');
+            dtVenda = new Date(y, m - 1, d, 12, 0, 0);
+        } else {
+            dtVenda = new Date(dataStr.split('T')[0] + "T12:00:00");
+        }
+
+        if (isNaN(dtVenda.getTime())) return;
+
+        // Lógica de Filtro por Período
+        let incluir = false;
+        if (periodo === 'mes') {
+            incluir = true; // Exibe tudo o que foi importado
+        } else if (periodo === 'hoje') {
+            incluir = dtVenda.toDateString() === agora.toDateString();
+        } else if (periodo === 'semana') {
+            const limite = new Date();
+            limite.setDate(agora.getDate() - 7);
+            limite.setHours(0, 0, 0, 0);
+            incluir = (dtVenda >= limite);
+        }
+
+        if (incluir) {
+            // AQUI ESTÁ O SEGREDO: Soma o que já tinha com a nova quantidade
+            somaVendas[id] = (somaVendas[id] || 0) + qtd;
+        }
+    });
+
+    // 3. CRIAÇÃO DO RANKING (ORDENAÇÃO)
+    const ranking = Object.entries(somaVendas)
+        .map(([id, total]) => ({ id, total }))
+        .sort((a, b) => b.total - a.total) // Do maior para o menor
+        .slice(0, 10);
+
+    if (ranking.length === 0) {
+        listaUl.innerHTML = `<li style="padding:30px; text-align:center; color:orange;">Sem vendas detectadas para este período.</li>`;
+        return;
+    }
+
+    // 4. RENDERIZAÇÃO VISUAL
+    ranking.forEach((item, index) => {
+        const li = document.createElement('li');
+        const corPosicao = index < 3 ? 'var(--primary, #3b82f6)' : '#94a3b8';
+        const medalha = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}º`;
+
+        // Estilo da linha
+        li.style = `
+            display: flex; 
+            justify-content: space-between; 
+            padding: 12px 10px; 
+            border-bottom: 1px solid #f1f5f9; 
+            align-items: center; 
+            cursor: pointer;
+            transition: background 0.2s;
+        `;
+
+        // Efeito de Hover e Clique
+        li.onmouseover = () => li.style.backgroundColor = "#f8fafc";
+        li.onmouseout = () => li.style.backgroundColor = "transparent";
+        
+        li.onclick = () => {
+            const inputBusca = document.getElementById('skuSearchInput');
+            if (inputBusca) {
+                inputBusca.value = item.id;
+                // Dispara a análise individual automaticamente
+                if (typeof analisarProduto === 'function') analisarProduto();
+                window.scrollTo({ top: inputBusca.offsetTop - 100, behavior: 'smooth' });
+            }
+        };
+
+        li.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 12px; overflow: hidden;">
+                <span style="font-weight: 800; color: ${corPosicao}; width: 25px; text-align: center;">${medalha}</span>
+                <span style="font-size: 0.9em; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px;" title="${item.id}">
+                    ${item.id}
+                </span>
+            </div>
+            <div style="text-align: right;">
+                <b style="color: #1e293b; font-size: 1em;">${item.total}</b>
+                <small style="color: #94a3b8; font-size: 0.75em; display: block;">unidades</small>
+            </div>
+        `;
+        listaUl.appendChild(li);
+    });
+}
+
+// Torna a função global para o onchange do HTML
+window.renderizarTop10 = renderizarTop10;
+
+// Inicializa o ranking automaticamente ao carregar a página
+document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(renderizarTop10, 500); 
+});
+
 
 // A função de busca que você vai colar agora:
 window.sincronizarDados = async function () {
@@ -915,3 +989,162 @@ function atualizarGrafico(dadosDoBackend) {
         }
     });
 }
+
+// ======================================================
+// 🎮 MÓDULO DE SIMULAÇÃO (Custos e Ads)
+// ======================================================
+
+// --- 1. MODAL DE CUSTOS (Lápis Azul) ---
+function abrirModalCustos() {
+    const modal = document.getElementById('modalCustosWrapper');
+    if (!modal) return;
+    modal.style.display = 'flex';
+
+    // Pega o valor da tela
+    const txt = document.getElementById('skuCustoCompra').innerText;
+    const val = parseFloat(txt.replace(/[^0-9,-]+/g, "").replace(",", "."));
+
+    document.getElementById('inputFornecedor').value = val || 0;
+    document.getElementById('inputEmbalagem').value = 0;
+    document.getElementById('inputImposto').value = 0;
+
+    calcularTotalModal();
+}
+
+function fecharModalCustos() {
+    document.getElementById('modalCustosWrapper').style.display = 'none';
+}
+
+function calcularTotalModal() {
+    const f = parseFloat(document.getElementById('inputFornecedor').value) || 0;
+    const e = parseFloat(document.getElementById('inputEmbalagem').value) || 0;
+    const i = parseFloat(document.getElementById('inputImposto').value) || 0;
+    const total = f + e + i;
+    document.getElementById('previewCustoTotal').innerText = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function salvarNovosCustos() {
+    const f = parseFloat(document.getElementById('inputFornecedor').value) || 0;
+    const e = parseFloat(document.getElementById('inputEmbalagem').value) || 0;
+    const i = parseFloat(document.getElementById('inputImposto').value) || 0;
+    const novoCusto = f + e + i;
+
+    // Atualiza Tela
+    document.getElementById('skuCustoCompra').innerText = novoCusto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    document.getElementById('avisoSimulacao').style.display = 'inline';
+
+    fecharModalCustos();
+    recalcularGeral(); // Chama o recálculo
+}
+
+// --- 2. MODAL DE ADS (Lápis Laranja) ---
+function abrirModalAds() {
+    const modal = document.getElementById('modalAdsWrapper');
+    if (!modal) return;
+    modal.style.display = 'flex';
+
+    const txt = document.getElementById('skuInvestimentoAds').innerText;
+    const val = parseFloat(txt.replace(/[^0-9,-]+/g, "").replace(",", "."));
+    document.getElementById('inputAdsManual').value = val || 0;
+}
+
+function salvarAdsManual() {
+    const novoAds = parseFloat(document.getElementById('inputAdsManual').value) || 0;
+
+    document.getElementById('skuInvestimentoAds').innerText = novoAds.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    if (document.getElementById('avisoAdsSimulado')) {
+        document.getElementById('avisoAdsSimulado').style.display = 'block';
+    }
+    document.getElementById('modalAdsWrapper').style.display = 'none';
+
+    recalcularGeral(); // Chama o recálculo
+}
+
+// --- 3. FUNÇÃO MESTRA (O CÉREBRO) ---
+function recalcularGeral() {
+    const dados = window.dadosProdutoOriginal;
+    if (!dados) {
+        console.warn("Dados originais não encontrados.");
+        return;
+    }
+
+    const qtdVendas = parseFloat(dados.vendasMes) || 0;
+
+    // LER VALORES DA TELA
+    // Preço (Fixo, mas precisamos ler ele para a conta)
+    const precoTxt = document.getElementById('skuPrecoMedio').innerText;
+    const preco = parseFloat(precoTxt.replace(/[^0-9,-]+/g, "").replace(",", "."));
+
+    // Custo (Pode ter sido editado)
+    const custoTxt = document.getElementById('skuCustoCompra').innerText;
+    const custoUnitario = parseFloat(custoTxt.replace(/[^0-9,-]+/g, "").replace(",", "."));
+
+    // Ads (Pode ter sido editado)
+    const adsTxt = document.getElementById('skuInvestimentoAds').innerText;
+    const adsTotal = parseFloat(adsTxt.replace(/[^0-9,-]+/g, "").replace(",", "."));
+
+    // CÁLCULOS
+    const faturamento = qtdVendas * preco; // Faturamento se mantém (já que preço não muda)
+    const novoCustoTotalProdutos = qtdVendas * custoUnitario;
+    const taxaMarketplace = faturamento * 0.18;
+
+    const lucroReal = faturamento - novoCustoTotalProdutos - adsTotal - taxaMarketplace;
+    const investimentoTotal = novoCustoTotalProdutos + adsTotal;
+
+    const roi = investimentoTotal > 0 ? ((lucroReal / investimentoTotal) * 100).toFixed(1) : 0;
+
+    // Ponto de Equilíbrio
+    const custoAdsUnitario = adsTotal / (qtdVendas || 1);
+    const pontoEquilibrio = (custoUnitario + custoAdsUnitario) / (1 - 0.18);
+
+    // ATUALIZAR TELA
+    // O faturamento não precisa atualizar aqui pois o preço não mudou, mas o Custo Total sim
+    setTexIfExist('skuCustoTotalProdutos', novoCustoTotalProdutos.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+
+    setTexIfExist('skuLucroReal', lucroReal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+    setTexIfExist('skuROI', roi + "%");
+    setTexIfExist('skuPontoEquilibrio', pontoEquilibrio.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+
+    // Cor do Lucro
+    const elLucro = document.getElementById('skuLucroReal');
+    if (elLucro) elLucro.style.color = lucroReal >= 0 ? '#1b5e20' : '#d32f2f';
+}
+
+function filtrarCanal(canal) {
+    const dados = window.dadosProdutoOriginal;
+    if (!dados || !dados.historico30Dias) return;
+
+    // 1. Estilo Visual: Remove classe 'ativo' de todos e coloca no clicado
+    document.querySelectorAll('.item-canal').forEach(el => el.classList.remove('ativo'));
+    document.getElementById(`btn-${canal}`).classList.add('ativo');
+
+    let historicoFiltrado = [];
+    let fatorProporcao = 1;
+
+    // 2. Lógica de Simulação (Enquanto a API não chega)
+    // Vamos calcular qual a porcentagem desse canal no total de vendas
+    const totalVendas = (dados.canais.shopee + dados.canais.ml + dados.canais.tiktok) || 1;
+
+    if (canal === 'geral') {
+        historicoFiltrado = dados.historico30Dias;
+    } else {
+        // Pega a proporção real (ex: se vendeu 50 na shopee de 100 total, fator = 0.5)
+        const vendasCanal = dados.canais[canal] || 0;
+        fatorProporcao = vendasCanal / totalVendas;
+
+        // Cria um novo gráfico multiplicando cada dia pelo fator do canal
+        historicoFiltrado = dados.historico30Dias.map(valor => Math.round(valor * fatorProporcao));
+    }
+
+    // 3. Atualiza o Gráfico com os novos dados
+    console.log(`🔎 Filtrando por: ${canal} (Proporção: ${(fatorProporcao * 100).toFixed(0)}%)`);
+    renderizarGraficoChartJS(historicoFiltrado);
+
+    // 4. (Opcional) Atualiza o faturamento na tela para o valor do canal
+    const preco = parseFloat(document.getElementById('inputPrecoDireto').value) || 0;
+    const vendasNoCanal = canal === 'geral' ? dados.vendasMes : dados.canais[canal];
+    const faturamentoCanal = vendasNoCanal * preco;
+
+    setTexIfExist('skuFaturamento', faturamentoCanal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+}
+
